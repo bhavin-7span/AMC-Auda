@@ -9,6 +9,7 @@ import { getAssignableStaff } from '@/lib/data/inspections';
 import { MapContainer } from '@/components/ui/MapContainer';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -48,7 +49,7 @@ interface Draft {
   latitude: number | null;
   longitude: number | null;
   instructions: string;
-  assignee: string;
+  assignees: string[];
   date: string;
   time: string;
 }
@@ -61,7 +62,7 @@ const EMPTY: Draft = {
   latitude: null,
   longitude: null,
   instructions: '',
-  assignee: '',
+  assignees: [],
   date: '',
   time: '',
 };
@@ -96,7 +97,7 @@ function OptionSelect({
 
 /**
  * Two-step "Create inspection" dialog: inspection details (type, department, priority, site and
- * instructions), then assignment (officer and schedule). Masters load when the dialog
+ * instructions), then assignment (one or more officers and the schedule). Masters load when the dialog
  * opens; on success the new inspection opens.
  */
 export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { triggerLabel?: string }) {
@@ -114,6 +115,16 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setError(null);
     setDraft((d) => ({ ...d, [key]: value }));
+  };
+
+  const toggleOfficer = (value: string) => {
+    setError(null);
+    setDraft((d) => ({
+      ...d,
+      assignees: d.assignees.includes(value)
+        ? d.assignees.filter((v) => v !== value)
+        : [...d.assignees, value],
+    }));
   };
 
   // Stable references: the map only redraws when the marked site actually moves.
@@ -172,7 +183,7 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
   }
 
   function submit() {
-    if (!draft.assignee) return setError('Choose a field officer.');
+    if (draft.assignees.length === 0) return setError('Choose at least one field officer.');
     if (!draft.date) return setError('Choose a scheduled date.');
     setError(null);
     startSaving(async () => {
@@ -181,8 +192,15 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
         setError(res.error);
         return;
       }
-      const officer = officers.find((o) => o.value === draft.assignee)?.label;
-      toast.success(`Inspection ${res.refNo ?? ''} created${officer ? ` and assigned to ${officer}` : ''}`.replace('  ', ' '));
+      const chosen = officers
+        .filter((o) => draft.assignees.includes(o.value))
+        .map((o) => o.label);
+      const officerText = chosen.length
+        ? chosen.length === 1
+          ? chosen[0]
+          : `${chosen.length} officers`
+        : '';
+      toast.success(`Inspection ${res.refNo ?? ''} created${officerText ? ` and assigned to ${officerText}` : ''}`.replace('  ', ' '));
       if (res.warning) toast.warning(res.warning);
       setOpen(false);
       router.push(`/inspections?inspection=${res.id}`);
@@ -310,14 +328,35 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
           ) : (
             <FieldGroup className="gap-4">
               <Field>
-                <FieldLabel htmlFor="ci-officer">Assign to officer *</FieldLabel>
-                <OptionSelect
+                <FieldLabel htmlFor="ci-officer">Assign to officers *</FieldLabel>
+                <div
                   id="ci-officer"
-                  value={draft.assignee}
-                  options={officers}
-                  placeholder="Select field officer"
-                  onChange={(v) => set('assignee', v)}
-                />
+                  data-testid="ci-officers"
+                  className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2"
+                >
+                  {officers.length === 0 ? (
+                    <p className="p-2 text-sm text-muted-foreground">No assignable staff.</p>
+                  ) : (
+                    officers.map((o) => (
+                      <label
+                        key={o.value}
+                        data-testid={`ci-officer-${o.value}`}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50"
+                      >
+                        <Checkbox
+                          checked={draft.assignees.includes(o.value)}
+                          onCheckedChange={() => toggleOfficer(o.value)}
+                        />
+                        <span className="flex-1">{o.label}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+                <FieldDescription>
+                  {draft.assignees.length === 0
+                    ? 'Select every officer who should receive this inspection.'
+                    : `${draft.assignees.length} officer${draft.assignees.length === 1 ? '' : 's'} selected.`}
+                </FieldDescription>
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
@@ -345,7 +384,7 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
                 <BellRing />
                 <AlertTitle>Assignment notification</AlertTitle>
                 <AlertDescription className="text-muted-foreground">
-                  The selected officer receives the inspection on the mobile app.
+                  Every selected officer receives the inspection on the mobile app.
                 </AlertDescription>
               </Alert>
             </FieldGroup>

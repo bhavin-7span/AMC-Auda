@@ -1,6 +1,5 @@
 'use client';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,28 +7,30 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { addDays } from '@/lib/data/attendance';
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_RANGE_DAYS = 62;
+
 /**
- * URL-driven controls for the attendance screens, composed from shadcn primitives. Every
- * control rewrites search params (resetting `page`) so the server page re-queries.
+ * True only for a complete YYYY-MM-DD value. While paging through months with the
+ * native calendar's arrows, browsers emit change events carrying partial values
+ * (e.g. "2026-02"); those must never count as a selection.
  */
-function useParamNav() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  return (mutate: (params: URLSearchParams) => void) => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete('page');
-    mutate(params);
-    const qs = params.toString();
-    router.push(`${pathname}${qs ? `?${qs}` : ''}`);
-  };
+function isFullDate(v: string): boolean {
+  if (!DATE_RE.test(v)) return false;
+  return !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime());
 }
 
-/** Previous/next day, date input and jump to today (`?date=`, omitted for today). */
-export function DayPicker({ date, today }: { date: string; today: string }) {
-  const nav = useParamNav();
-  const go = (next: string) =>
-    nav((p) => (next === today ? p.delete('date') : p.set('date', next)));
+/**
+ * Local controls for the attendance screens. Filter state lives in the page's client
+ * board, so changing a date applies immediately and never writes search params; the
+ * URL is only read once (server side) to seed the initial filter values.
+ */
+
+/** Previous/next day, date input and jump to today. */
+export function DayControls({ date, today, onChange }: { date: string; today: string; onChange: (d: string) => void }) {
+  const go = (next: string) => {
+    if (isFullDate(next) && next <= today) onChange(next);
+  };
 
   return (
     <div className="flex items-center gap-2" data-testid="day-picker">
@@ -39,9 +40,12 @@ export function DayPicker({ date, today }: { date: string; today: string }) {
       <Input
         type="date"
         aria-label="Attendance date"
-        value={date}
+        /* Uncontrolled + key: the picked date shows instantly, and the input only
+           remounts when the board confirms a different date. */
+        key={date}
+        defaultValue={date}
         max={today}
-        onChange={(e) => e.target.value && go(e.target.value)}
+        onChange={(e) => go(e.target.value)}
         className="h-9 w-40"
         data-testid="day-input"
       />
@@ -55,38 +59,87 @@ export function DayPicker({ date, today }: { date: string; today: string }) {
       >
         <ChevronRight />
       </Button>
-      <Button variant="ghost" size="lg" disabled={date === today} onClick={() => go(today)}>
+      <Button variant="ghost" size="lg" disabled={date === today} onClick={() => onChange(today)}>
         Today
       </Button>
     </div>
   );
 }
 
-/**
- * Status tabs with counts. `exceptions` maps to `?exceptions=1` (kept from the old punch
- * log, the dashboard links to it); the others to `?status=`.
- */
+/** Apply the same normalisation the data layer uses, so what is picked is what loads. */
+function normalizeRange(nextFrom: string, nextTo: string, today: string): [string, string] | null {
+  if (!isFullDate(nextFrom) || !isFullDate(nextTo)) return null;
+  let [a, b] = nextFrom <= nextTo ? [nextFrom, nextTo] : [nextTo, nextFrom];
+  if (b > today) b = today;
+  if (a > b) a = b;
+  const earliest = addDays(b, -(MAX_RANGE_DAYS - 1));
+  if (a < earliest) a = earliest;
+  return [a, b];
+}
+
+/** Date range for an employee's detail, with 7/30-day presets. */
+export function RangeControls({
+  from,
+  to,
+  today,
+  onChange,
+}: {
+  from: string;
+  to: string;
+  today: string;
+  onChange: (from: string, to: string) => void;
+}) {
+  const go = (nextFrom: string, nextTo: string) => {
+    const range = normalizeRange(nextFrom, nextTo, today);
+    if (range) onChange(range[0], range[1]);
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="range-picker">
+      <Button variant="ghost" size="lg" onClick={() => go(addDays(to, -6), to)}>
+        7 days
+      </Button>
+      <Button variant="ghost" size="lg" onClick={() => go(addDays(to, -29), to)}>
+        30 days
+      </Button>
+      <Input
+        type="date"
+        aria-label="From"
+        key={from}
+        defaultValue={from}
+        max={today}
+        onChange={(e) => go(e.target.value, to)}
+        className="h-9 w-40"
+        data-testid="range-from"
+      />
+      <span className="text-sm text-muted-foreground">to</span>
+      <Input
+        type="date"
+        aria-label="To"
+        key={to}
+        defaultValue={to}
+        min={from}
+        max={today}
+        onChange={(e) => go(from, e.target.value)}
+        className="h-9 w-40"
+        data-testid="range-to"
+      />
+    </div>
+  );
+}
+
+/** Status tabs with counts; selection is reported to the board, not the URL. */
 export function StatusTabs({
   value,
   tabs,
+  onChange,
 }: {
   value: string;
   tabs: { key: string; label: string; count: number }[];
+  onChange: (key: string) => void;
 }) {
-  const nav = useParamNav();
-
   return (
-    <Tabs
-      value={value}
-      onValueChange={(next) =>
-        nav((p) => {
-          p.delete('status');
-          p.delete('exceptions');
-          if (next === 'exceptions') p.set('exceptions', '1');
-          else if (next !== 'all') p.set('status', String(next));
-        })
-      }
-    >
+    <Tabs value={value} onValueChange={(next) => onChange(String(next))}>
       <TabsList variant="line" className="h-12 flex-wrap gap-5">
         {tabs.map((t) => (
           <TabsTrigger
@@ -106,12 +159,10 @@ export function StatusTabs({
   );
 }
 
-/** Employee name / ID search kept in `?q=` (applied on Enter or blur). */
-export function EmployeeSearch({ value }: { value: string }) {
-  const nav = useParamNav();
+/** Employee name / ID search, applied on Enter or blur. */
+export function EmployeeSearch({ value, onChange }: { value: string; onChange: (q: string) => void }) {
   const apply = (q: string) => {
-    if (q.trim() === value) return;
-    nav((p) => (q.trim() ? p.set('q', q.trim()) : p.delete('q')));
+    if (q.trim() !== value) onChange(q.trim());
   };
 
   return (
@@ -127,50 +178,6 @@ export function EmployeeSearch({ value }: { value: string }) {
         onBlur={(e) => apply(e.currentTarget.value)}
         className="h-9 pl-9"
         data-testid="attendance-search"
-      />
-    </div>
-  );
-}
-
-/** Date range for an employee's detail (`?from=&to=`), with 7/30-day presets. */
-export function RangePicker({ from, to, today }: { from: string; to: string; today: string }) {
-  const nav = useParamNav();
-  const go = (nextFrom: string, nextTo: string) => {
-    if (!nextFrom || !nextTo) return;
-    const [a, b] = nextFrom <= nextTo ? [nextFrom, nextTo] : [nextTo, nextFrom];
-    nav((p) => {
-      p.delete('date');
-      p.set('from', a);
-      p.set('to', b);
-    });
-  };
-
-  return (
-    <div className="flex flex-wrap items-center gap-2" data-testid="range-picker">
-      <Button variant="ghost" size="lg" onClick={() => go(addDays(to, -6), to)}>
-        7 days
-      </Button>
-      <Button variant="ghost" size="lg" onClick={() => go(addDays(to, -29), to)}>
-        30 days
-      </Button>
-      <Input
-        type="date"
-        aria-label="From"
-        value={from}
-        max={today}
-        onChange={(e) => go(e.target.value, to)}
-        className="h-9 w-40"
-        data-testid="range-from"
-      />
-      <span className="text-sm text-muted-foreground">to</span>
-      <Input
-        type="date"
-        aria-label="To"
-        value={to}
-        max={today}
-        onChange={(e) => go(from, e.target.value)}
-        className="h-9 w-40"
-        data-testid="range-to"
       />
     </div>
   );

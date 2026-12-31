@@ -26,6 +26,7 @@ export function MapContainer({
   label = 'Map',
   points,
   route = false,
+  connect = false,
   fitAll = false,
   onPick,
   children,
@@ -34,6 +35,8 @@ export function MapContainer({
   label?: string;
   points?: MapPoint[];
   route?: boolean;
+  /** Join the points along the road network while keeping every marker. */
+  connect?: boolean;
   /** Frame every point instead of centring on the first one. */
   fitAll?: boolean;
   /** Location-picker mode: the map always renders and reports clicks. */
@@ -65,7 +68,7 @@ export function MapContainer({
 
   if (hasPoints || onPick) {
     return (
-      <LeafletMap points={plotted ?? []} route={route} fitAll={fitAll} height={height} label={label} onPick={onPick} />
+      <LeafletMap points={plotted ?? []} route={route} connect={connect} fitAll={fitAll} height={height} label={label} onPick={onPick} />
     );
   }
 

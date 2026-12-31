@@ -48,7 +48,7 @@ const TABS = [
 
 const OPTIONAL_COLUMNS = [
   { key: "type", label: "Type / location" },
-  { key: "assignee", label: "Assigned officer" },
+  { key: "assignee", label: "Assigned officers" },
   { key: "scheduled", label: "Scheduled" },
   { key: "priority", label: "Priority" },
 ] as const;
@@ -79,6 +79,7 @@ export function InspectionsList({
   types,
   staff,
   assigneeNames,
+  inspectionAssignees,
 }: {
   rows: AdminInspectionRow[];
   total: number;
@@ -89,8 +90,10 @@ export function InspectionsList({
   departments: FilterOption[];
   types: FilterOption[];
   staff: FilterOption[];
-  /** user_id → officer name, for the Assigned officer column. */
+  /** user_id → officer name, legacy fallback for the Assigned officers column. */
   assigneeNames: Record<string, string>;
+  /** inspection_id → officer names (multi-assignee, migration m4_22). */
+  inspectionAssignees: Record<string, string[]>;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -215,7 +218,7 @@ export function InspectionsList({
             <TableRow>
               <TableHead>Inspection ID</TableHead>
               {visible.type && <TableHead>Type / location</TableHead>}
-              {visible.assignee && <TableHead>Assigned officer</TableHead>}
+              {visible.assignee && <TableHead>Assigned officers</TableHead>}
               {visible.scheduled && <TableHead>Scheduled</TableHead>}
               <TableHead>Status</TableHead>
               {visible.priority && <TableHead>Priority</TableHead>}
@@ -271,8 +274,12 @@ export function InspectionsList({
                     )}
                     {visible.assignee && (
                       <TableCell data-testid={`assignee-${r.id}`}>
-                        {r.assigned_to ? (
-                          (assigneeNames[r.assigned_to] ?? "Assigned")
+                        {(inspectionAssignees[r.id]?.length ?? 0) > 0 ? (
+                          <span title={inspectionAssignees[r.id].join(", ")}>
+                            {inspectionAssignees[r.id].join(", ")}
+                          </span>
+                        ) : r.assigned_to ? (
+                          assigneeNames[r.assigned_to] ?? "Assigned"
                         ) : (
                           <span className="text-muted-foreground">
                             Unassigned

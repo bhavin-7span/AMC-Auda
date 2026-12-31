@@ -30,6 +30,7 @@ export interface InspectionDetailShape {
     gps_longitude?: number | null;
     location_name?: string | null;
     supervisor_remarks?: string | null;
+    assigned_to?: string | null;
     form_data?: Record<string, unknown>;
     scheduled_at?: string;
     created_at?: string;
@@ -130,6 +131,55 @@ export async function assignInspection(
   });
   if (error) throw error;
   return data;
+}
+
+export interface InspectionAssignee {
+  inspection_id: string;
+  user_id: string;
+  full_name: string | null;
+  employee_id: string | null;
+}
+
+/**
+ * Replace an inspection's full assignee set (multi-assignee support, migration m4_22).
+ * The RPC syncs the legacy single `inspections.assigned_to` column to the first assignee
+ * and writes one inspection event + audit entry per change, so the mobile app and the
+ * existing RPCs keep working unchanged. Throws when the migration is not deployed yet.
+ */
+export async function setInspectionAssignees(
+  supabase: Client,
+  args: { inspectionId: string; assignees: string[]; note?: string | null; eventId?: string },
+) {
+  const { data, error } = await supabase.rpc('admin_set_inspection_assignees', {
+    p_inspection: args.inspectionId,
+    p_assignees: args.assignees,
+    p_note: args.note ?? undefined,
+    p_event_id: args.eventId ?? crypto.randomUUID(),
+  });
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Assignee rows for the given inspections (m4_22). Degrades to an empty list when the
+ * migration is not deployed yet, so callers fall back to the legacy single assignee.
+ */
+export async function listInspectionAssignees(
+  supabase: Client,
+  ids: string[],
+): Promise<InspectionAssignee[]> {
+  if (ids.length === 0) return [];
+  const { data, error } = await supabase.rpc('admin_list_inspection_assignees', {
+    p_ids: ids,
+  });
+  if (error) return [];
+  const payload = data as unknown;
+  const rows = Array.isArray(payload)
+    ? payload
+    : ((payload as { rows?: unknown[] } | null)?.rows ?? []);
+  return (rows as InspectionAssignee[]).filter(
+    (r) => r && typeof r.inspection_id === 'string' && typeof r.user_id === 'string',
+  );
 }
 
 /** Apply a workflow transition (approve / rework / start_review / close / assign). */

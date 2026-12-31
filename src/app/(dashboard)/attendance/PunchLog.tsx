@@ -34,7 +34,7 @@ const GEOFENCE_ITEMS = [
 ];
 
 /**
- * One day's in/out punches for an employee, with exception highlighting. "Correct" opens
+ * One day's in/out punches for an employee, with geo-fence breach highlighting. "Correct" opens
  * a dialog on that row; corrections go through correctAttendanceAction → admin_correct_attendance
  * (records history + audit).
  */
@@ -155,7 +155,7 @@ export function PunchLog({ punches }: { punches: AttendanceRow[] }) {
                 </TableCell>
                 <TableCell className="truncate">
                   {r.work_location_name ?? '—'}
-                  {/* Actual punch location is retained for exception reporting (RFP 9.2). */}
+                  {/* Actual punch location is retained for flagged-punch reporting (RFP 9.2). */}
                   <a
                     href={`https://www.google.com/maps?q=${r.latitude},${r.longitude}`}
                     target="_blank"

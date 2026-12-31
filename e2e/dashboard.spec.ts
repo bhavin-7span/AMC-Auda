@@ -57,10 +57,13 @@ test('the chosen department stays selected after applying the filter', async ({ 
   await expect(department).toContainText(name);
 });
 
-test('assign inspection opens the two-step create dialog and validates each step', async ({ page }) => {
+test('create inspection dialog opens from the inspections route and validates each step', async ({ page }) => {
   test.skip(!email || !password, 'Set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD to run.');
   await login(page);
   await expect(page.getByRole('link', { name: /Export summary/ })).toHaveCount(0);
+  // The dashboard no longer offers inspection creation; it lives on the inspections route.
+  await expect(page.getByTestId('create-inspection')).toHaveCount(0);
+  await page.goto('/inspections');
   await page.getByTestId('create-inspection').click();
   const dialog = page.getByTestId('create-inspection-dialog');
   await expect(dialog).toContainText('Step 1 of 2');

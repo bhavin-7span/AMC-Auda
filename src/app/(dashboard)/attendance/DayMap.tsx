@@ -10,8 +10,10 @@ import { punchLabel } from './format';
 
 /**
  * Collapsible map of one day's punch locations on the employee attendance page. The
- * panel unmounts while closed, so Leaflet is only created once it has a real size.
- * Renders nothing when no punch has usable coordinates.
+ * pins are joined along the road network in punch order (OSRM routing over OSM data),
+ * with a dashed straight line as the fallback while that loads. The panel unmounts
+ * while closed, so Leaflet is only created once it has a real size. Renders nothing
+ * when no punch has usable coordinates.
  */
 export function DayMap({ date, punches }: { date: string; punches: AttendanceRow[] }) {
   const points = useMemo<MapPoint[]>(
@@ -39,12 +41,12 @@ export function DayMap({ date, punches }: { date: string; punches: AttendanceRow
         <MapPin className="size-4 text-muted-foreground" />
         Locations on map
         <span className="text-muted-foreground">
-          ({points.length} pin{points.length === 1 ? '' : 's'})
+          ({points.length} pin{points.length === 1 ? '' : 's'}, joined by road)
         </span>
         <ChevronDown className="ml-auto size-4 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180" />
       </Collapsible.Trigger>
       <Collapsible.Panel className="px-4 pb-4" data-testid={`day-map-${date}`}>
-        <MapContainer height={320} label={`Punch locations on ${date}`} points={points} fitAll />
+        <MapContainer height={320} label={`Punch locations on ${date}`} points={points} fitAll connect />
       </Collapsible.Panel>
     </Collapsible.Root>
   );
