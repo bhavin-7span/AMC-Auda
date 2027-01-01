@@ -22,6 +22,7 @@ import { MapContainer } from "@/components/ui/MapContainer";
 import type { MapPoint } from "@/components/ui/map-types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import {
   Dialog,
@@ -31,13 +32,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectOptions,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Sheet,
   SheetContent,
@@ -114,7 +108,7 @@ export function InspectionDrawer({
   const [comment, setComment] = useState("");
   const [showMap, setShowMap] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
-  const [assignee, setAssignee] = useState("");
+  const [assignees, setAssignees] = useState<string[]>([]);
   const [pending, startSaving] = useTransition();
 
   const load = useCallback((target: string) => {
@@ -205,10 +199,10 @@ export function InspectionDrawer({
   }
 
   function submitAssign() {
-    if (!id || !assignee) return;
+    if (!id || assignees.length === 0) return;
     const fd = new FormData();
     fd.set("id", id);
-    fd.set("assignee", assignee);
+    fd.set("assignees", JSON.stringify(assignees));
     startSaving(async () => {
       const res = await assignAction({ ok: false, error: null }, fd);
       if (res.ok) {
@@ -244,6 +238,17 @@ export function InspectionDrawer({
     value: s.user_id,
     label: s.employee_id ? `${s.full_name} (${s.employee_id})` : s.full_name,
   }));
+  // Current assignee names: the m4_22 rows when present, otherwise the legacy single
+  // assignee the mobile-facing detail payload still reports.
+  const assigneeNames: string[] = data
+    ? (data.assignees ?? []).map((a) => a.full_name ?? a.employee_id ?? "Officer")
+    : [];
+  const assigneeIds: string[] = data ? (data.assignees ?? []).map((a) => a.user_id) : [];
+  if (assigneeNames.length === 0 && data?.detail.inspection.assignee_name) {
+    assigneeNames.push(data.detail.inspection.assignee_name);
+    const legacyId = data.detail.inspection.assigned_to;
+    if (legacyId) assigneeIds.push(legacyId);
+  }
   const status = insp ? inspectionStatus(insp.status) : null;
   const formEntries = insp
     ? Object.entries(insp.form_data ?? {}).filter(
@@ -345,7 +350,11 @@ export function InspectionDrawer({
                       {canAssign && (
                         <Dialog
                           open={assignOpen}
-                          onOpenChange={(o) => !pending && setAssignOpen(o)}
+                          onOpenChange={(o) => {
+                            if (pending) return;
+                            if (o) setAssignees(assigneeIds);
+                            setAssignOpen(o);
+                          }}
                         >
                           <DialogTrigger
                             render={
@@ -358,7 +367,9 @@ export function InspectionDrawer({
                             }
                           >
                             <UserPlus />{" "}
-                            {insp.assignee_name ? "Reassign" : "Assign"}
+                            {insp.assignee_name || assigneeNames.length
+                              ? "Reassign"
+                              : "Assign"}
                           </DialogTrigger>
                           <DialogContent
                             className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
@@ -366,29 +377,44 @@ export function InspectionDrawer({
                             <DialogHeader>
                               <DialogTitle>Assign inspection</DialogTitle>
                               <DialogDescription>
-                                The officer receives it on the mobile app.
+                                Every selected officer sees it in their inspection list on the mobile app.
                               </DialogDescription>
                             </DialogHeader>
                             <Field>
                               <FieldLabel htmlFor="drawer-assignee">
                                 Assign to
                               </FieldLabel>
-                              <Select
-                                items={staffItems}
-                                value={assignee || null}
-                                onValueChange={(v) => setAssignee(v ?? "")}
+                              <div
+                                id="drawer-assignee"
+                                data-testid="assign-select"
+                                className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2"
                               >
-                                <SelectTrigger
-                                  id="drawer-assignee"
-                                  className="w-full"
-                                  data-testid="assign-select"
-                                >
-                                  <SelectValue placeholder="Select field officer" />
-                                </SelectTrigger>
-                                <SelectContent alignItemWithTrigger={false}>
-                                  <SelectOptions items={staffItems} />
-                                </SelectContent>
-                              </Select>
+                                {staffItems.length === 0 ? (
+                                  <p className="p-2 text-sm text-muted-foreground">
+                                    No assignable staff.
+                                  </p>
+                                ) : (
+                                  staffItems.map((s) => (
+                                    <label
+                                      key={s.value}
+                                      data-testid={`assign-option-${s.value}`}
+                                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50"
+                                    >
+                                      <Checkbox
+                                        checked={assignees.includes(s.value)}
+                                        onCheckedChange={() =>
+                                          setAssignees((current) =>
+                                            current.includes(s.value)
+                                              ? current.filter((v) => v !== s.value)
+                                              : [...current, s.value],
+                                          )
+                                        }
+                                      />
+                                      <span className="flex-1">{s.label}</span>
+                                    </label>
+                                  ))
+                                )}
+                              </div>
                             </Field>
                             <div className="flex justify-end gap-2">
                               <Button
@@ -399,10 +425,14 @@ export function InspectionDrawer({
                               </Button>
                               <Button
                                 onClick={submitAssign}
-                                disabled={pending || !assignee}
+                                disabled={pending || assignees.length === 0}
                                 data-testid="assign-submit"
                               >
-                                {pending ? "Assigning…" : "Assign"}
+                                {pending
+                                  ? "Assigning…"
+                                  : assignees.length > 1
+                                    ? `Assign to ${assignees.length} officers`
+                                    : "Assign"}
                               </Button>
                             </div>
                           </DialogContent>
@@ -412,13 +442,15 @@ export function InspectionDrawer({
                     <dl className="grid grid-cols-2 overflow-hidden rounded-lg border text-sm [&>div]:border-border [&>div]:p-3 [&>div:nth-child(-n+2)]:border-b [&>div:nth-child(odd)]:border-r">
                       <div>
                         <dt className="text-xs text-muted-foreground">
-                          Assigned officer
+                          Assigned officers
                         </dt>
                         <dd
                           className="font-semibold"
                           data-testid="detail-assignee"
                         >
-                          {insp.assignee_name ?? "Unassigned"}
+                          {assigneeNames.length
+                            ? assigneeNames.join(", ")
+                            : "Unassigned"}
                         </dd>
                       </div>
                       <div>

@@ -25,9 +25,17 @@ import { upsertMasterAction, setMasterActiveAction, bulkUploadMasterAction } fro
 export interface FieldSpec {
   key: string;
   label: string;
-  type?: 'text' | 'number';
+  type?: 'text' | 'number' | 'select';
   required?: boolean;
   step?: string;
+  /** Choices for `type: 'select'`. The stored value is `value`; the table shows `label`. */
+  options?: { value: string; label: string }[];
+}
+
+function optionLabel(f: FieldSpec, raw: unknown): string {
+  if (raw === null || raw === undefined || raw === '') return '—';
+  if (f.type === 'select') return f.options?.find((o) => o.value === raw)?.label ?? '—';
+  return String(raw);
 }
 
 export interface MasterRecord {
@@ -124,15 +132,33 @@ export function MasterManager({
               {f.label}
               {f.required && <span className="text-destructive">*</span>}
             </FieldLabel>
-            <Input
-              id={`${masterType}-${f.key}`}
-              name={f.key}
-              type={f.type ?? 'text'}
-              step={f.step}
-              required={f.required}
-              defaultValue={current ? String(current[f.key] ?? '') : ''}
-              data-testid={`input-${f.key}`}
-            />
+            {f.type === 'select' ? (
+              <select
+                id={`${masterType}-${f.key}`}
+                name={f.key}
+                required={f.required}
+                defaultValue={current ? String(current[f.key] ?? '') : ''}
+                data-testid={`input-${f.key}`}
+                className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30 dark:[&>option]:bg-popover"
+              >
+                <option value="">{`Select ${f.label.toLowerCase()}`}</option>
+                {f.options?.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <Input
+                id={`${masterType}-${f.key}`}
+                name={f.key}
+                type={f.type ?? 'text'}
+                step={f.step}
+                required={f.required}
+                defaultValue={current ? String(current[f.key] ?? '') : ''}
+                data-testid={`input-${f.key}`}
+              />
+            )}
           </Field>
         ))}
         <Label className="font-normal sm:col-span-2">
@@ -228,7 +254,7 @@ export function MasterManager({
                 <TableRow key={r.id}>
                   {fields.map((f, i) => (
                     <TableCell key={f.key} className={i === 0 ? 'pl-4' : undefined}>
-                      {String(r[f.key] ?? '—')}
+                      {optionLabel(f, r[f.key])}
                     </TableCell>
                   ))}
                   <TableCell>

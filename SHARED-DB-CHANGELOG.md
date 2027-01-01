@@ -32,6 +32,36 @@ Phase-1.6 RBAC sign-off and the coordination checklist in `tasks.md`.
 | `m4_19_audit_ip_parse_fix` | bugfix: `write_audit_log` multi-IP x-forwarded-for crash |
 | `m4_20_challans_table` | `challans` + `challan_statuses` tables + `challan_ref_seq` (full M-Challan) |
 | `m4_21_challan_rpcs` | `admin_upsert_challan`, `admin_transition_challan`, `admin_list_challans`, `admin_challan_detail` |
+| `m4_22_inspection_assignees` | `inspection_assignees` table + `admin_set_inspection_assignees`, `admin_list_inspection_assignees` (multi-officer assignment) |
+| `m4_23_drop_employee_id_format_check` | **Not additive:** drops `employee_profiles_employee_id_check` (`^[A-Z0-9-]{3,20}$`) so Employee ID has no length or character rule. `UNIQUE` and `NOT NULL` remain. Mobile team should confirm the app does not rely on the old format. |
+| `m4_24_inspection_assignees` | Deploys the multi-officer assignment described in the m4_22 section below (it was never applied to the live project; live `m4_22_challan_mobile` is a different migration): `inspection_assignees` table (+RLS, backfilled from `inspections.assigned_to`), `admin_set_inspection_assignees`, `admin_list_inspection_assignees`, and the widened officer filter in `admin_list_inspections`. `inspections.assigned_to` stays the primary (first) assignee; co-assignee visibility on mobile is added by m4_25. |
+| `m4_25_coassignee_visibility` | **Changes mobile-facing behavior.** Adds `inspection_is_assignee(p_id)` and extends the visibility/owner checks so every officer in `inspection_assignees` gets the same access as the primary assignee: `get_inspections`, `get_inspection_detail`, `transition_inspection`, `add_inspection_comment`, `add_inspection_evidence`, `save_inspection` (edit path), `inspection_evidence_readable`, and the SELECT policies on `inspections`, `inspection_evidence`, `inspection_comments`, `inspection_events`. Signatures unchanged; each function was patched in place (only the check expression changed). Rollback: `supabase/rollback/m4_25_coassignee_visibility_rollback.sql`. |
+| `m4_26_admin_report_challans` | Additive: new `'challans'` branch in `admin_report` (M-Challan MIS report; filters department, status, from/to on issue date; only when `app_settings.challan_enabled`). Inspections/attendance branches unchanged. |
+
+## Multi-officer inspection assignment (m4_22)
+
+Admins can now assign one inspection to several field officers. The change is additive
+and keeps the mobile contract intact:
+
+- `inspection_assignees` — junction table: `inspection_id uuid → inspections(id)` (cascade),
+  `user_id uuid`, `assigned_at timestamptz default now()`, `assigned_by uuid`, primary key
+  `(inspection_id, user_id)`, RLS enabled (read admin/dept_head/supervisor, write via the
+  SECURITY DEFINER RPCs only).
+- `admin_set_inspection_assignees(p_inspection, p_assignees uuid[], p_note, p_event_id)` —
+  replaces the whole assignee set transactionally; authorizes via `inspection_role()` +
+  `inspection_can_manage`; writes an `inspection_events` entry and an `audit_log` row per
+  added/removed officer; **syncs the legacy `inspections.assigned_to` column to the first
+  assignee (null when the set is emptied)** so every existing mobile read/RPC keeps working.
+- `admin_list_inspection_assignees(p_ids uuid[])` — returns
+  `{inspection_id, user_id, full_name, employee_id}` rows for list/detail rendering.
+- The `admin_list_inspections` officer filter (`p_assigned_to`) is widened in the same
+  migration to match rows where that officer is either the legacy `assigned_to` or a
+  member of the new assignee set, so the register's officer filter keeps working.
+- Nothing existing was altered: `inspections.assigned_to`, `assign_inspection`,
+  `save_inspection`, `get_inspection_detail` and the mobile visibility functions are
+  unchanged. The admin panel degrades gracefully until this migration is applied: creation
+  and reassignment fall back to the legacy single-assignee RPC and surface a warning that
+  only the first officer was assigned.
 
 ## M-Challan module (now fully built, not a stub)
 

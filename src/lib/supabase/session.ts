@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import type { Database } from './database.types';
+import { canUsePanel, NO_ACCESS_PARAM } from '@/lib/auth/panel-access';
 
 /** Paths that never require authentication. (`/kit` is a dev-only showcase, 404 in prod.) */
 const PUBLIC_PATHS = ['/login', '/logout', '/api/health', '/kit'];
@@ -57,6 +58,25 @@ export async function updateSession(request: NextRequest) {
     loginUrl.pathname = '/login';
     loginUrl.searchParams.set('next', pathname);
     return NextResponse.redirect(loginUrl);
+  }
+
+  // Signed in but not allowed in the panel (e.g. a field officer with a session from
+  // before this rule, or a role changed since login): end the session and go to /login.
+  // Checked on every protected request, so a role change takes effect immediately.
+  if (user && (!isPublic(pathname) || pathname === '/login')) {
+    const { data: role, error } = await supabase.rpc('inspection_role');
+    if (error || !canUsePanel(role)) {
+      await supabase.auth.signOut();
+      if (pathname === '/login') return supabaseResponse;
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = '/login';
+      loginUrl.search = '';
+      loginUrl.searchParams.set('error', NO_ACCESS_PARAM);
+      const redirect = NextResponse.redirect(loginUrl);
+      // Carry the cleared auth cookies onto the redirect.
+      supabaseResponse.cookies.getAll().forEach((c) => redirect.cookies.set(c));
+      return redirect;
+    }
   }
 
   // Authenticated → login page: send to the dashboard.

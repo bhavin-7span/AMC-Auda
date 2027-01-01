@@ -1,5 +1,7 @@
 import Image from 'next/image';
+import { Suspense } from 'react';
 import { LoginForm } from './LoginForm';
+import { AccessNotice } from './AccessNotice';
 
 /**
  * Login page for the AUDA FieldTrack Admin Panel. Standalone (no app shell): the AUDA
@@ -42,6 +44,9 @@ export default function LoginPage() {
             <h1 className="mt-4 text-2xl font-semibold tracking-tight">AUDA FieldTrack</h1>
             <p className="mt-1 text-sm text-muted-foreground">Sign in to the administration portal</p>
           </div>
+          <Suspense fallback={null}>
+            <AccessNotice />
+          </Suspense>
           <LoginForm />
         </div>
       </div>

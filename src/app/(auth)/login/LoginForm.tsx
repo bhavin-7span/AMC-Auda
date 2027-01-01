@@ -28,6 +28,7 @@ export function LoginForm() {
             name="email"
             type="email"
             autoComplete="email"
+            defaultValue={state.email ?? ''}
             required
             className="h-9"
             data-testid="login-email"

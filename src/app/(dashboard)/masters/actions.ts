@@ -66,7 +66,9 @@ export async function bulkUploadMasterAction(
 
 function cleanError(e: unknown): string {
   const m = e instanceof Error ? e.message : 'Operation failed.';
-  return /not authorized/i.test(m) ? 'Not authorized.' : m;
+  if (/not authorized/i.test(m)) return 'Not authorized.';
+  if (/department_id_fkey/i.test(m)) return 'The selected department does not exist.';
+  return m;
 }
 
 /** Upsert a master record from a form. Admin-gated + audited by the RPC. */
@@ -94,6 +96,22 @@ export async function upsertMasterAction(
 
   try {
     const supabase = await createClient();
+    // admin_upsert_master overwrites name_i18n / form_schema with defaults ('{}' / '[]') when
+    // they are missing from the payload. The form does not edit them, so carry the stored
+    // values over on update; otherwise every edit would erase the translated names and the
+    // mobile app's inspection form definitions.
+    if (id && (type === 'inspection_type' || type === 'department' || type === 'challan_type')) {
+      const table =
+        type === 'inspection_type' ? 'inspection_types' : type === 'department' ? 'departments' : 'challan_types';
+      const columns = type === 'inspection_type' ? 'name_i18n, form_schema' : 'name_i18n';
+      const { data: existing, error: readError } = await supabase
+        .from(table)
+        .select(columns)
+        .eq('id', id)
+        .maybeSingle();
+      if (readError) throw readError;
+      if (existing) Object.assign(payload, existing);
+    }
     await upsertMaster(supabase, type, payload);
     revalidatePath('/masters');
     return { ok: true, error: null };

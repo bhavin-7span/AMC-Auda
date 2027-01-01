@@ -9,9 +9,12 @@ import {
   getAssignableStaff,
   getInspectionDetail,
   getManagerActions,
+  listInspectionAssignees,
+  setInspectionAssignees,
   signEvidenceUrls,
   transitionInspection,
   type AssignableStaff,
+  type InspectionAssignee,
   type InspectionDetailShape,
   type ManagerAction,
 } from '@/lib/data/inspections';
@@ -24,7 +27,8 @@ export interface CreateInspectionInput {
   latitude: number | null;
   longitude: number | null;
   instructions: string;
-  assignee: string;
+  /** One or more officers; every one of them receives the inspection. */
+  assignees: string[];
   /** YYYY-MM-DD (IST). */
   date: string;
   /** HH:MM (IST), optional. */
@@ -44,24 +48,34 @@ function cleanError(e: unknown): string {
 }
 
 /**
- * Create an inspection, assign it to the chosen officer and post the instructions as the
- * first comment. save_inspection, assign_inspection and add_inspection_comment each
+ * Create an inspection, assign it to every chosen officer and post the instructions as
+ * the first comment. save_inspection, the assignee RPCs and add_inspection_comment each
  * validate and authorize the caller. Assignment or comment failures after the record
  * exists are reported as a warning rather than losing the new inspection.
  */
 export async function createInspectionAction(input: CreateInspectionInput): Promise<CreateInspectionResult> {
   const siteAddress = input.siteAddress.trim();
-  if (!input.typeId || !input.departmentId) return { ok: false, error: 'Choose an inspection type and zone.' };
+  const assignees = [...new Set((input.assignees ?? []).map((a) => String(a)).filter(Boolean))];
+  if (!input.typeId || !input.departmentId) return { ok: false, error: 'Choose a department and inspection type.' };
   if (!PRIORITIES.has(input.priority)) return { ok: false, error: 'Choose a priority.' };
   if (!siteAddress) return { ok: false, error: 'Enter the site address.' };
   if (input.latitude == null || input.longitude == null) return { ok: false, error: 'Pick the site location on the map.' };
-  if (!input.assignee) return { ok: false, error: 'Choose a field officer.' };
+  if (assignees.length === 0) return { ok: false, error: 'Choose at least one field officer.' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return { ok: false, error: 'Choose a scheduled date.' };
   const time = /^\d{2}:\d{2}$/.test(input.time) ? input.time : '10:00';
   const scheduledAt = new Date(`${input.date}T${time}:00+05:30`);
   if (Number.isNaN(scheduledAt.getTime())) return { ok: false, error: 'Invalid scheduled date or time.' };
 
   const supabase = await createClient();
+  // The type must belong to the chosen department (the form filters, but never trust the client).
+  const { data: typeRow } = await supabase
+    .from('inspection_types')
+    .select('department_id')
+    .eq('id', input.typeId)
+    .maybeSingle();
+  if (!typeRow || typeRow.department_id !== input.departmentId) {
+    return { ok: false, error: 'The inspection type does not belong to the selected department.' };
+  }
   let created: { id: string; ref_no: string | null };
   try {
     created = await createInspection(supabase, {
@@ -80,9 +94,21 @@ export async function createInspectionAction(input: CreateInspectionInput): Prom
 
   const warnings: string[] = [];
   try {
-    await assignInspection(supabase, { id: created.id, assignee: input.assignee });
-  } catch (e) {
-    warnings.push(`Created, but assignment failed: ${cleanError(e)}`);
+    await setInspectionAssignees(supabase, { inspectionId: created.id, assignees, note: 'Inspection created' });
+  } catch (setErr) {
+    if (isMissingFunction(setErr)) {
+      // Multi-assignee RPC not deployed: fall back to the single-assignee RPC and say so.
+      try {
+        await assignInspection(supabase, { id: created.id, assignee: assignees[0] });
+        if (assignees.length > 1) warnings.push('Only the first officer could be assigned.');
+      } catch (e) {
+        warnings.push(`Created, but assignment failed: ${workflowError(e)}`);
+      }
+    } else {
+      // A real failure (permission, status, unknown officer): show it instead of hiding it
+      // behind a silent single-officer fallback.
+      warnings.push(`Created, but assignment failed: ${workflowError(setErr)}`);
+    }
   }
   const instructions = input.instructions.trim();
   if (instructions) {
@@ -104,24 +130,27 @@ export type InspectionDrawerData =
       signedUrls: Record<string, string>;
       actions: ManagerAction[];
       staff: AssignableStaff[];
+      /** Current assignees (m4_22); empty when only the legacy single column exists. */
+      assignees: InspectionAssignee[];
     }
   | { ok: false; error: string };
 
 /**
  * Everything the inspection detail drawer needs, in one round trip: the detail
- * (get_inspection_detail enforces view access), short-lived evidence URLs and, for
- * managers, the workflow actions and assignable staff.
+ * (get_inspection_detail enforces view access), short-lived evidence URLs, the current
+ * assignees and, for managers, the workflow actions and assignable staff.
  */
 export async function loadInspectionDrawer(id: string): Promise<InspectionDrawerData> {
   const supabase = await createClient();
   try {
     const detail = await getInspectionDetail(supabase, id);
-    const [signedUrls, actions, staff] = await Promise.all([
+    const [signedUrls, actions, staff, assignees] = await Promise.all([
       signEvidenceUrls(supabase, detail.evidence.map((e) => e.storage_path)),
       detail.can_manage ? getManagerActions(supabase, detail.inspection.status) : Promise.resolve([]),
       detail.can_manage ? getAssignableStaff(supabase).catch(() => []) : Promise.resolve([]),
+      listInspectionAssignees(supabase, [id]),
     ]);
-    return { ok: true, detail, signedUrls, actions, staff };
+    return { ok: true, detail, signedUrls, actions, staff, assignees };
   } catch (e) {
     const m = workflowError(e);
     return { ok: false, error: /not found|IN404/i.test(m) ? 'Inspection not found.' : m };
@@ -131,6 +160,12 @@ export async function loadInspectionDrawer(id: string): Promise<InspectionDrawer
 export interface InspectionActionState {
   ok: boolean;
   error: string | null;
+}
+
+/** True when the multi-assignee RPC does not exist (PostgREST PGRST202 / Postgres 42883). */
+function isMissingFunction(e: unknown): boolean {
+  const code = typeof e === 'object' && e && 'code' in e ? String(e.code) : '';
+  return code === 'PGRST202' || code === '42883';
 }
 
 function workflowError(e: unknown): string {
@@ -159,23 +194,55 @@ export async function transitionAction(
   }
 }
 
-/** Assign / reassign an inspection. */
+/**
+ * Assign / reassign an inspection to one or more officers. Accepts `assignees` as
+ * repeated fields or a JSON array; the multi-assignee RPC replaces the whole set, with
+ * a legacy single-assignee fallback while m4_22 is not deployed.
+ */
 export async function assignAction(
   _prev: InspectionActionState,
   formData: FormData,
 ): Promise<InspectionActionState> {
   const id = String(formData.get('id') ?? '');
-  const assignee = String(formData.get('assignee') ?? '');
   const note = (formData.get('note') as string) || null;
-  if (!id || !assignee) return { ok: false, error: 'Select a staff member.' };
+
+  const collected: string[] = [];
+  for (const value of formData.getAll('assignees')) {
+    const raw = String(value ?? '');
+    if (!raw) continue;
+    if (raw.trim().startsWith('[')) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          collected.push(...parsed.map((v) => String(v)));
+          continue;
+        }
+      } catch {
+        // Fall through and treat the value as a single id.
+      }
+    }
+    collected.push(raw);
+  }
+  const assignees = [...new Set(collected.filter(Boolean))];
+  if (!id || assignees.length === 0) return { ok: false, error: 'Select at least one staff member.' };
 
   try {
     const supabase = await createClient();
-    await assignInspection(supabase, { id, assignee, note });
+    await setInspectionAssignees(supabase, { inspectionId: id, assignees, note });
     revalidatePath('/inspections');
     return { ok: true, error: null };
-  } catch (e) {
-    return { ok: false, error: workflowError(e) };
+  } catch (setErr) {
+    if (!isMissingFunction(setErr)) return { ok: false, error: workflowError(setErr) };
+    try {
+      const supabase = await createClient();
+      await assignInspection(supabase, { id, assignee: assignees[0], note });
+      revalidatePath('/inspections');
+      return assignees.length > 1
+        ? { ok: false, error: 'Multi-officer assignment is unavailable; only the first officer was assigned.' }
+        : { ok: true, error: null };
+    } catch (e) {
+      return { ok: false, error: workflowError(e) };
+    }
   }
 }
 

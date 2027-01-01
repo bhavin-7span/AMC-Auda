@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -21,9 +22,18 @@ import type { ReportName, ReportRow } from '@/lib/data/reports';
 const REPORT_ITEMS = [
   { value: 'inspections', label: 'Inspections' },
   { value: 'attendance', label: 'Attendance' },
+  { value: 'challans', label: 'M-Challan' },
 ];
 
-const STATUS_ITEMS = [
+const CHALLAN_STATUS_ITEMS = [
+  { value: '', label: 'All' },
+  { value: 'draft', label: 'Draft' },
+  { value: 'issued', label: 'Issued' },
+  { value: 'paid', label: 'Paid' },
+  { value: 'cancelled', label: 'Cancelled' },
+];
+
+const INSPECTION_STATUS_ITEMS = [
   { value: '', label: 'All' },
   { value: 'new', label: 'New' },
   { value: 'assigned', label: 'Assigned' },
@@ -34,6 +44,12 @@ const STATUS_ITEMS = [
   { value: 'completed', label: 'Completed' },
   { value: 'closed', label: 'Closed' },
 ];
+
+/** Reports that have a status filter, with their status choices. */
+const STATUS_BY_REPORT: Partial<Record<ReportName, { value: string; label: string }[]>> = {
+  inspections: INSPECTION_STATUS_ITEMS,
+  challans: CHALLAN_STATUS_ITEMS,
+};
 
 export interface DeptOption {
   id: string;
@@ -47,6 +63,7 @@ export interface DeptOption {
  */
 export function ReportViewer({
   report,
+  challanEnabled = false,
   rows,
   total,
   page,
@@ -55,6 +72,7 @@ export function ReportViewer({
   filters,
 }: {
   report: ReportName;
+  challanEnabled?: boolean;
   rows: ReportRow[];
   total: number;
   page: number;
@@ -63,6 +81,10 @@ export function ReportViewer({
   filters: { department?: string; status?: string; from?: string; to?: string };
 }) {
   const router = useRouter();
+  const reportItems = REPORT_ITEMS.filter((r) => r.value !== 'challans' || challanEnabled);
+  // The report picked in the form (before Run) decides which status choices to show.
+  const [selected, setSelected] = useState<ReportName>(report);
+  const statusItems = STATUS_BY_REPORT[selected];
   const deptItems = [{ value: '', label: 'All' }, ...departments.map((d) => ({ value: d.id, label: d.name }))];
   const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -85,8 +107,8 @@ export function ReportViewer({
     const q = buildQuery({
       report: nextReport,
       department: String(formData.get('department') ?? ''),
-      // Status values are inspection statuses; drop them when switching report type.
-      status: nextReport === 'inspections' ? String(formData.get('status') ?? '') : '',
+      // Status codes differ per report; only keep a status the chosen report has.
+      status: STATUS_BY_REPORT[nextReport as ReportName] ? String(formData.get('status') ?? '') : '',
       from: String(formData.get('from') ?? ''),
       to: String(formData.get('to') ?? ''),
     });
@@ -107,12 +129,17 @@ export function ReportViewer({
           <form key={JSON.stringify({ report, ...filters })} action={apply} className="flex flex-wrap items-end gap-3">
             <Field className="w-44">
               <FieldLabel htmlFor="report">Report</FieldLabel>
-              <Select name="report" items={REPORT_ITEMS} defaultValue={report}>
+              <Select
+                name="report"
+                items={reportItems}
+                defaultValue={report}
+                onValueChange={(v) => setSelected((v as ReportName | null) ?? report)}
+              >
                 <SelectTrigger id="report" className="h-9 w-full" data-testid="report-select">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
-                  {REPORT_ITEMS.map((o) => (
+                  {reportItems.map((o) => (
                     <SelectItem key={o.value} value={o.value}>
                       {o.label}
                     </SelectItem>
@@ -131,15 +158,20 @@ export function ReportViewer({
                 </SelectContent>
               </Select>
             </Field>
-            {report === 'inspections' && (
+            {statusItems && (
               <Field className="w-44">
                 <FieldLabel htmlFor="status">Status</FieldLabel>
-                <Select name="status" items={STATUS_ITEMS} defaultValue={filters.status ?? ''}>
+                <Select
+                  key={selected}
+                  name="status"
+                  items={statusItems}
+                  defaultValue={selected === report ? (filters.status ?? '') : ''}
+                >
                   <SelectTrigger id="status" className="h-9 w-full" data-testid="report-status">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent alignItemWithTrigger={false}>
-                    {STATUS_ITEMS.map((o) => (
+                    {statusItems.map((o) => (
                       <SelectItem key={o.value} value={o.value}>
                         {o.label}
                       </SelectItem>

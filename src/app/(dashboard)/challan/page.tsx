@@ -1,11 +1,11 @@
 import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getFeatureFlags } from '@/lib/config/feature-flags';
-import { listChallans, listActiveChallanTypes, type ChallanRow, type ChallanStatus, type ChallanTypeOption } from '@/lib/data/challans';
+import { listChallans, type ChallanRow, type ChallanStatus } from '@/lib/data/challans';
 
 import { ChallanList } from './ChallanList';
 import { ChallanFilters } from './ChallanFilters';
-import { CreateChallan, type DeptOption } from './CreateChallan';
+import { CreateChallan } from './CreateChallan';
 
 const VALID_STATUSES: ChallanStatus[] = ['draft', 'issued', 'paid', 'cancelled'];
 
@@ -32,11 +32,10 @@ export default async function ChallanPage({
   let error: string | null = null;
   let rows: ChallanRow[] = [];
   let total = 0;
-  let challanTypes: ChallanTypeOption[] = [];
-  let departments: DeptOption[] = [];
+  let departments: { id: string; name: string }[] = [];
 
   try {
-    const [list, types, depts] = await Promise.all([
+    const [list, depts] = await Promise.all([
       listChallans(supabase, {
         page,
         pageSize: PAGE_SIZE,
@@ -44,13 +43,11 @@ export default async function ChallanPage({
         search: sp.q || null,
         department: sp.department || null,
       }),
-      listActiveChallanTypes(supabase),
       supabase.from('departments').select('id, name').eq('is_active', true).order('sort_order'),
     ]);
     rows = list.rows;
     total = list.total;
-    challanTypes = types;
-    departments = (depts.data ?? []) as DeptOption[];
+    departments = (depts.data ?? []) as { id: string; name: string }[];
   } catch (e) {
     error =
       e instanceof Error && /not authorized/i.test(e.message)
@@ -69,7 +66,7 @@ export default async function ChallanPage({
           <ChallanFilters
             departments={departments}
             current={sp}
-            left={<CreateChallan challanTypes={challanTypes} departments={departments} />}
+            left={<CreateChallan />}
           />
           <ChallanList rows={rows} total={total} page={page} pageSize={PAGE_SIZE} />
         </>

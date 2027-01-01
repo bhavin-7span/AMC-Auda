@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 /**
  * Phase 6 — GPS attendance administration & monitoring.
  *
- * Guest redirect verifiable now. Authenticated flows (log renders, exceptions filter,
+ * Guest redirect verifiable now. Authenticated flows (log renders, geo-fence filter,
  * correction requires a reason, rules config) require a seeded admin account and are
  * skip-gated on E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD.
  */
@@ -35,10 +35,12 @@ test('admin sees the attendance log and rules', async ({ page }) => {
   await expect(page.getByTestId('rules-form')).toBeVisible();
 });
 
-test('admin can filter to exceptions only', async ({ page }) => {
+test('admin can filter to out-of-geo-fence punches only', async ({ page }) => {
   test.skip(!email || !password, 'Set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD to run.');
   await login(page);
   await page.goto('/attendance');
+  // Filters apply in place; they must never be written to the URL.
   await page.getByTestId('filter-exceptions').click();
-  await expect(page).toHaveURL(/exceptions=1/);
+  await expect(page.getByTestId('filter-exceptions')).toContainText('Out of geo-fence');
+  await expect(page).not.toHaveURL(/exceptions=1/);
 });

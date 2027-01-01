@@ -132,7 +132,7 @@ const PAGE_TITLES: readonly (PageTitle & { prefix: string })[] = [
   { prefix: '/inspections/travel', title: 'Travel & Activity', description: 'Route and distance travelled by field staff for a day.' },
   { prefix: '/dashboard', title: 'Field operations dashboard', description: 'Monitor inspections, field teams, attendance and system performance.' },
   { prefix: '/inspections', title: 'Inspections', description: 'Create, assign, review and audit field inspection records.' },
-  { prefix: '/attendance', title: 'Attendance', description: 'Monitor punches, flag exceptions and apply corrections.' },
+  { prefix: '/attendance', title: 'Attendance', description: 'Monitor punches, geo-fence breaches and apply corrections.' },
   { prefix: '/challan', title: 'M-Challan', description: 'Create, issue and track challans. Generate a challan PDF with a unique reference number.' },
   { prefix: '/reports', title: 'MIS Reports', description: 'Filter, preview and export inspection & attendance data.' },
   { prefix: '/audit', title: 'Audit Trail', description: 'Append-only record of administrative and data actions across the system.' },

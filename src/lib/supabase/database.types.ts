@@ -823,6 +823,34 @@ export type Database = {
           },
         ]
       }
+      inspection_assignees: {
+        Row: {
+          assigned_at: string
+          assigned_by: string | null
+          inspection_id: string
+          user_id: string
+        }
+        Insert: {
+          assigned_at?: string
+          assigned_by?: string | null
+          inspection_id: string
+          user_id: string
+        }
+        Update: {
+          assigned_at?: string
+          assigned_by?: string | null
+          inspection_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inspection_assignees_inspection_id_fkey"
+            columns: ["inspection_id"]
+            referencedRelation: "inspections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       inspections: {
         Row: {
           assigned_to: string | null
@@ -1294,6 +1322,10 @@ export type Database = {
         }
         Returns: Json
       }
+      admin_list_inspection_assignees: {
+        Args: { p_ids: string[] }
+        Returns: Json
+      }
       admin_list_inspections: {
         Args: {
           p_assigned_to?: string
@@ -1532,6 +1564,15 @@ export type Database = {
           p_assignee: string
           p_event_id?: string
           p_id: string
+          p_note?: string
+        }
+        Returns: Json
+      }
+      admin_set_inspection_assignees: {
+        Args: {
+          p_assignees: string[]
+          p_event_id?: string
+          p_inspection: string
           p_note?: string
         }
         Returns: Json

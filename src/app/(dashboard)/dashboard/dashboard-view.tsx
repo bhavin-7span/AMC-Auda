@@ -37,10 +37,8 @@ import {
   todayIST,
   type DayStatus,
 } from "@/lib/data/attendance";
-import { getAssignableStaff, getTeamLocations } from "@/lib/data/inspections";
+import { getAssignableStaff, getTeamLocations, listInspectionAssignees } from "@/lib/data/inspections";
 import { getSystemHealth, type SystemHealth } from "@/lib/data/notifications";
-import { PageActions } from "@/components/shell/Topbar";
-// import { MapContainer } from "@/components/ui/MapContainer";
 import type { MapPoint } from "@/components/ui/map-types";
 import { PageLoader } from "@/components/ui/page-loader";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -75,7 +73,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { CreateInspectionDialog } from "../inspections/CreateInspectionDialog";
 import { DashboardFilters, type DeptOption } from "./DashboardFilters";
 import {
   ActivityChart,
@@ -93,8 +90,8 @@ const RANGES = [
 interface AttendanceToday {
   staff: number;
   counts: Record<DayStatus, number>;
-  exceptionPunches: number;
-  exceptionEmployees: number;
+  outsidePunches: number;
+  outsideEmployees: number;
 }
 
 interface DeptPerformance {
@@ -115,6 +112,8 @@ interface DashboardData {
   attendance: AttendanceToday | null;
   health: SystemHealth | null;
   audit: AuditRow[];
+  /** inspection_id → officer names (multi-assignee, migration m4_22). */
+  assigneesByInspection: Record<string, string[]>;
 }
 
 const statusMeta = (code: string) => STATUSES.find((s) => s.code === code);
@@ -230,6 +229,22 @@ export function DashboardView() {
             .slice(0, 5),
         );
 
+        // Multi-assignee names for the recent-inspections table (m4_22); empty until
+        // that migration is deployed, so the legacy single-assignee mapping is the fallback.
+        const assigneeRows = await listInspectionAssignees(
+          supabase,
+          recent.map((r) => r.id),
+        ).catch(() => []);
+        const assigneesByInspection: Record<string, string[]> = {};
+        for (const a of assigneeRows) {
+          const name =
+            staff.find((s) => s.user_id === a.user_id)?.full_name ??
+            a.full_name ??
+            a.employee_id ??
+            "Officer";
+          (assigneesByInspection[a.inspection_id] ??= []).push(name);
+        }
+
         let attendance: AttendanceToday | null = null;
         if (punches) {
           const summaries = summarizeByDay(punches, rules);
@@ -246,11 +261,11 @@ export function DashboardView() {
           attendance = {
             staff: Math.max(staff.length, summaries.length),
             counts,
-            exceptionPunches: summaries.reduce(
-              (n, s) => n + s.exception_count,
+            outsidePunches: summaries.reduce(
+              (n, s) => n + s.outside_count,
               0,
             ),
-            exceptionEmployees: summaries.filter((s) => s.exception_count > 0)
+            outsideEmployees: summaries.filter((s) => s.outside_count > 0)
               .length,
           };
         }
@@ -274,6 +289,7 @@ export function DashboardView() {
             attendance,
             health,
             audit,
+            assigneesByInspection,
           });
           setError(null);
           setReady(true);
@@ -314,12 +330,6 @@ export function DashboardView() {
     };
   }, [range, department]);
 
-  const actions = (
-    <PageActions>
-      <CreateInspectionDialog triggerLabel="Assign inspection" />
-    </PageActions>
-  );
-
   if (!ready) return <PageLoader />;
   if (error || !data) {
     return (
@@ -341,13 +351,11 @@ export function DashboardView() {
     : "";
   const lastWeek = trend.slice(-7).reduce((n, p) => n + p.created, 0);
   const present = attendance ? attendance.staff - attendance.counts.absent : 0;
-  const exceptions =
-    attendance?.exceptionPunches ?? widgets.attendance_today.exceptions;
+  const outsideFence =
+    attendance?.outsidePunches ?? widgets.attendance_today.exceptions;
 
   return (
     <div className="space-y-5">
-      {actions}
-
       <Alert className="border-info/20 bg-info-soft text-info">
         <ShieldCheck />
         <AlertDescription className="text-info">
@@ -425,9 +433,9 @@ export function DashboardView() {
           href="/attendance?exceptions=1"
           icon={AlertTriangle}
           tone="bg-destructive-soft text-destructive"
-          label="Attendance exceptions"
-          value={exceptions}
-          hint={exceptions ? "Needs review" : "Nothing to review"}
+          label="Out of geo-fence"
+          value={outsideFence}
+          hint={outsideFence ? "Punches outside the fence" : "All punches inside"}
         />
       </div>
 
@@ -533,7 +541,7 @@ export function DashboardView() {
             <CardDescription>Supervisor action queue</CardDescription>
             <CardAction>
               <Badge variant="warning">
-                {awaitingReview + (by.rework ?? 0) + exceptions} items
+                {awaitingReview + (by.rework ?? 0) + outsideFence} items
               </Badge>
             </CardAction>
           </CardHeader>
@@ -557,8 +565,8 @@ export function DashboardView() {
                 href="/attendance?exceptions=1"
                 icon={AlertTriangle}
                 tone="bg-warning-soft text-warning"
-                title="Attendance exceptions"
-                detail={`${exceptions} awaiting decision`}
+                title="Out of geo-fence"
+                detail={`${outsideFence} punches outside the fence`}
               />
             </ul>
           </CardContent>
@@ -628,8 +636,8 @@ export function DashboardView() {
                       color: "var(--chart-8)",
                     },
                     {
-                      label: "Exceptions",
-                      value: attendance.exceptionPunches,
+                      label: "Out of geo-fence",
+                      value: attendance.outsidePunches,
                       color: "var(--chart-4)",
                     },
                   ].map((row) => (
@@ -654,7 +662,7 @@ export function DashboardView() {
             ) : (
               <p className="text-sm text-muted-foreground">
                 {widgets.attendance_today.total} punches today ·{" "}
-                {widgets.attendance_today.exceptions} exceptions
+                {widgets.attendance_today.exceptions} flagged
               </p>
             )}
           </CardContent>
@@ -665,6 +673,7 @@ export function DashboardView() {
         rows={data.recent}
         typeNames={data.typeNames}
         staffNames={data.staffNames}
+        assigneesByInspection={data.assigneesByInspection}
       />
 
       {/* <div className="grid gap-4 lg:grid-cols-3">
@@ -699,7 +708,7 @@ export function DashboardView() {
             <CardTitle>Pending approvals</CardTitle>
             <CardDescription>Supervisor action queue</CardDescription>
             <CardAction>
-              <Badge variant="warning">{awaitingReview + (by.rework ?? 0) + exceptions} items</Badge>
+              <Badge variant="warning">{awaitingReview + (by.rework ?? 0) + outsideFence} items</Badge>
             </CardAction>
           </CardHeader>
           <CardContent>
@@ -722,8 +731,8 @@ export function DashboardView() {
                 href="/attendance?exceptions=1"
                 icon={AlertTriangle}
                 tone="bg-warning-soft text-warning"
-                title="Attendance exceptions"
-                detail={`${exceptions} awaiting decision`}
+                title="Out of geo-fence"
+                detail={`${outsideFence} punches outside the fence`}
               />
             </ul>
           </CardContent>
@@ -816,10 +825,12 @@ function RecentInspections({
   rows,
   typeNames,
   staffNames,
+  assigneesByInspection,
 }: {
   rows: AdminInspectionRow[];
   typeNames: Map<string, string>;
   staffNames: Map<string, string>;
+  assigneesByInspection: Record<string, string[]>;
 }) {
   const router = useRouter();
   return (
@@ -844,7 +855,7 @@ function RecentInspections({
           <TableRow>
             <TableHead>Inspection ID</TableHead>
             <TableHead>Type / title</TableHead>
-            <TableHead>Assigned officer</TableHead>
+            <TableHead>Assigned officers</TableHead>
             <TableHead>Scheduled</TableHead>
             <TableHead>Status</TableHead>
             <TableHead>Priority</TableHead>
@@ -885,9 +896,11 @@ function RecentInspections({
                     <p className="text-xs text-muted-foreground">{r.title}</p>
                   </TableCell>
                   <TableCell>
-                    {r.assigned_to
-                      ? (staffNames.get(r.assigned_to) ?? "Assigned")
-                      : "Unassigned"}
+                    {(assigneesByInspection[r.id]?.length ?? 0) > 0
+                      ? assigneesByInspection[r.id].join(", ")
+                      : r.assigned_to
+                        ? (staffNames.get(r.assigned_to) ?? "Assigned")
+                        : "Unassigned"}
                   </TableCell>
                   <TableCell>{fmtWhen(r.scheduled_at)}</TableCell>
                   <TableCell>

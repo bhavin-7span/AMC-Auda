@@ -34,6 +34,7 @@ export async function GET(req: Request) {
         ['Department', c.department ?? '—'],
         ['Offender', c.offender_name ?? '—'],
         ['Contact', c.offender_contact ?? '—'],
+        ['Address', c.offender_address ?? '—'],
         ['Amount', c.amount != null ? `INR ${c.amount}` : '—'],
         ['Location', c.location_name ?? '—'],
         ['Coordinates', c.latitude != null && c.longitude != null ? `${c.latitude}, ${c.longitude}` : '—'],

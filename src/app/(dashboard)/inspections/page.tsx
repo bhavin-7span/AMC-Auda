@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { createClient } from '@/lib/supabase/server';
 import { adminListInspections, type AdminInspectionRow } from '@/lib/data/admin';
 import { getDashboardWidgets } from '@/lib/data/dashboard';
-import { getAssignableStaff } from '@/lib/data/inspections';
+import { getAssignableStaff, listInspectionAssignees } from '@/lib/data/inspections';
 import { CreateInspectionDialog } from './CreateInspectionDialog';
 import { InspectionsList } from './InspectionsList';
 import { type FilterOption, type InspectionFilterValues } from './InspectionFilters';
@@ -34,6 +34,7 @@ export default async function InspectionsPage({
   let types: FilterOption[] = [];
   let staff: FilterOption[] = [];
   let assigneeNames: Record<string, string> = {};
+  const assigneesByInspection: Record<string, string[]> = {};
   let pendingCount = 0;
 
   try {
@@ -61,8 +62,16 @@ export default async function InspectionsPage({
     departments = (depts.data ?? []) as FilterOption[];
     types = (typeRows.data ?? []) as FilterOption[];
     staff = staffRows.map((s) => ({ id: s.user_id, name: `${s.full_name} (${s.employee_id})` }));
+    const staffNameById = new Map(staffRows.map((s) => [s.user_id, s.full_name]));
     assigneeNames = Object.fromEntries(staffRows.map((s) => [s.user_id, s.full_name]));
     pendingCount = widgets?.inspections.by_status.submitted ?? 0;
+    // Multi-assignee names (m4_22); empty until that migration is deployed, in which
+    // case the column falls back to the legacy single assignee below.
+    const assigneeRows = await listInspectionAssignees(supabase, rows.map((r) => r.id)).catch(() => []);
+    for (const a of assigneeRows) {
+      const name = staffNameById.get(a.user_id) ?? a.full_name ?? a.employee_id ?? 'Officer';
+      (assigneesByInspection[a.inspection_id] ??= []).push(name);
+    }
   } catch (e) {
     error =
       e instanceof Error && /not authorized/i.test(e.message)
@@ -100,6 +109,7 @@ export default async function InspectionsPage({
             types={types}
             staff={staff}
             assigneeNames={assigneeNames}
+            inspectionAssignees={assigneesByInspection}
           />
         </>
       )}

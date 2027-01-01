@@ -22,7 +22,9 @@ const icon = L.icon({
  * optional route polyline. Client-only (Leaflet needs the DOM) — loaded via dynamic
  * import from MapContainer. OSM is open/royalty-free, matching the RFP's open-source
  * technology preference; the tile source can be swapped for an AUDA-approved provider
- * later without changing call sites.
+ * later without changing call sites. Road-following connectors (`connect`) are routed by
+ * the equally free OSRM service over the same OSM data, and degrade to a straight dashed
+ * line when that service is unreachable.
  *
  * The Leaflet map is created and removed in one effect rather than through
  * react-leaflet's MapContainer, which keeps a removed map alive when React re-runs
@@ -36,6 +38,7 @@ const icon = L.icon({
 export default function LeafletMap({
   points,
   route = false,
+  connect = false,
   fitAll = false,
   height = 320,
   label = 'Map',
@@ -43,6 +46,8 @@ export default function LeafletMap({
 }: {
   points: MapPoint[];
   route?: boolean;
+  /** Draw a road-following polyline joining every point, but keep a marker on each point. */
+  connect?: boolean;
   /** Frame every point instead of centring on the first one. */
   fitAll?: boolean;
   height?: number;
@@ -123,10 +128,15 @@ export default function LeafletMap({
     const valid = points.filter(
       (p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && !(p.lat === 0 && p.lon === 0),
     );
-    if (route && valid.length > 1) {
-      L.polyline(
+    // Straight connector: the visible fallback for `connect` until the road geometry
+    // arrives (and permanently for `route`, whose dense GPS trace is already a path).
+    let link: L.Polyline | null = null;
+    if ((route || connect) && valid.length > 1) {
+      link = L.polyline(
         valid.map((p) => [p.lat, p.lon] as L.LatLngTuple),
-        { color: '#2563EB' },
+        connect
+          ? { color: '#2563EB', weight: 3, opacity: 0.6, dashArray: '6 8' }
+          : { color: '#2563EB' },
       ).addTo(layer);
     }
     // A route only pins its two ends (start green, end red); the line shows the path.
@@ -149,9 +159,40 @@ export default function LeafletMap({
         marker.bindPopup(content);
       }
     });
+    // `connect` asks for the pins to be joined along roads, not as the crow flies. The
+    // free OSRM demo server (OSM data, no API key) snaps the punch sequence to the road
+    // network; while it loads — or if it fails — the dashed straight line stays up.
+    let alive = true;
+    if (connect && valid.length > 1) {
+      void (async () => {
+        try {
+          const waypoints = valid
+            // Cap the request; a day's punch count is far below this.
+            .slice(0, 25)
+            .map((p) => `${p.lon},${p.lat}`)
+            .join(';');
+          const res = await fetch(
+            `https://router.project-osrm.org/route/v1/driving/${waypoints}?overview=full&geometries=geojson`,
+          );
+          if (!res.ok || !alive) return;
+          const data = (await res.json()) as {
+            routes?: { geometry?: { coordinates?: [number, number][] } }[];
+          };
+          const coords = data.routes?.[0]?.geometry?.coordinates;
+          if (!alive || !coords?.length) return;
+          link?.remove();
+          L.polyline(
+            coords.map(([lon, lat]) => [lat, lon] as L.LatLngTuple),
+            { color: '#2563EB', weight: 4 },
+          ).addTo(layer);
+        } catch {
+          // Offline or rate-limited: keep the dashed straight-line fallback.
+        }
+      })();
+    }
     // Frame everything for routes / fitAll; otherwise centre on the first point. A
     // picker keeps the user's view once centred, so moving the marker does not jump.
-    if ((fitAll || route) && valid.length > 1) {
+    if ((fitAll || route || connect) && valid.length > 1) {
       map.fitBounds(L.latLngBounds(valid.map((p) => [p.lat, p.lon] as L.LatLngTuple)), {
         padding: [32, 32],
         maxZoom: 17,
@@ -160,7 +201,10 @@ export default function LeafletMap({
       map.setView([valid[0].lat, valid[0].lon], pickable ? Math.max(map.getZoom(), 14) : 14);
       centeredRef.current = true;
     }
-  }, [points, route, pickable, fitAll]);
+    return () => {
+      alive = false;
+    };
+  }, [points, route, connect, pickable, fitAll]);
 
   return (
     // `isolate` gives the map its own stacking context: Leaflet's panes and controls use

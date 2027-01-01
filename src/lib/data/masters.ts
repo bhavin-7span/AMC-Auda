@@ -66,6 +66,7 @@ export interface InspectionTypeRow {
   id: string;
   code: string;
   name: string;
+  department_id: string | null;
   min_evidence: number;
   sort_order: number;
   is_active: boolean;
@@ -74,7 +75,7 @@ export interface InspectionTypeRow {
 export async function listInspectionTypes(supabase: Client): Promise<InspectionTypeRow[]> {
   const { data, error } = await supabase
     .from('inspection_types')
-    .select('id, code, name, min_evidence, sort_order, is_active')
+    .select('id, code, name, department_id, min_evidence, sort_order, is_active')
     .order('sort_order', { ascending: true })
     .order('name', { ascending: true });
   if (error) throw error;

@@ -39,7 +39,7 @@ export function DayTable({ rows, date }: { rows: DailyRow[]; date: string }) {
           <TableHead>Last out</TableHead>
           <TableHead>Worked</TableHead>
           <TableHead>Punches</TableHead>
-          <TableHead>Exceptions</TableHead>
+          <TableHead>Out of geo-fence</TableHead>
           <TableHead className="w-14">
             <span className="sr-only">Actions</span>
           </TableHead>
@@ -79,10 +79,9 @@ export function DayTable({ rows, date }: { rows: DailyRow[]; date: string }) {
               </TableCell>
               <TableCell className="tabular-nums">{r.punch_count || '—'}</TableCell>
               <TableCell>
-                {r.exception_count ? (
+                {r.outside_count ? (
                   <Badge variant="destructive" data-testid={`exceptions-${r.user_id}`}>
-                    {r.exception_count}
-                    {r.outside_count ? ` · ${r.outside_count} outside` : ''}
+                    {r.outside_count}
                   </Badge>
                 ) : (
                   '—'

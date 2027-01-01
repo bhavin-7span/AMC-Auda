@@ -3,7 +3,11 @@
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { adminCorrectAttendance } from '@/lib/data/admin';
-import { updateAttendanceRules } from '@/lib/data/attendance';
+import {
+  adminListAllAttendance,
+  updateAttendanceRules,
+  type AttendanceRow,
+} from '@/lib/data/attendance';
 
 export interface AttendanceActionState {
   ok: boolean;
@@ -45,6 +49,29 @@ export async function correctAttendanceAction(
     });
     revalidatePath('/attendance', 'layout');
     return { ok: true, error: null };
+  } catch (e) {
+    return { ok: false, error: cleanError(e) };
+  }
+}
+
+/**
+ * Punches for a date window (all staff, or one employee via `user`). Feeds the
+ * client-side attendance filters, so changing a date applies immediately without
+ * touching search params. Keeps the admin-gated RPC on the server.
+ */
+export async function fetchAttendanceAction(input: {
+  user?: string | null;
+  dateFrom: string;
+  dateTo: string;
+}): Promise<{ ok: true; punches: AttendanceRow[] } | { ok: false; error: string }> {
+  try {
+    const supabase = await createClient();
+    const punches = await adminListAllAttendance(supabase, {
+      user: input.user ?? null,
+      dateFrom: input.dateFrom,
+      dateTo: input.dateTo,
+    });
+    return { ok: true, punches };
   } catch (e) {
     return { ok: false, error: cleanError(e) };
   }

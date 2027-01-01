@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { runReport, logExport, type ReportName, type ReportRow, type ReportFilters } from '@/lib/data/reports';
+import { runReport, logExport, REPORT_NAMES, type ReportName, type ReportRow, type ReportFilters } from '@/lib/data/reports';
+import { getFeatureFlags } from '@/lib/config/feature-flags';
 import { generateExport, type ExportFormat } from '@/lib/export/generate';
 
-const REPORTS: ReportName[] = ['inspections', 'attendance'];
 const FORMATS: ExportFormat[] = ['csv', 'xlsx', 'pdf'];
 const MAX_ROWS = 5000; // guardrail for synchronous export
 
@@ -18,7 +18,10 @@ export async function GET(request: NextRequest) {
   const report = searchParams.get('report') as ReportName;
   const format = (searchParams.get('format') ?? 'csv') as ExportFormat;
 
-  if (!REPORTS.includes(report)) {
+  if (!REPORT_NAMES.includes(report)) {
+    return NextResponse.json({ error: 'Unknown report' }, { status: 400 });
+  }
+  if (report === 'challans' && !(await getFeatureFlags()).challanEnabled) {
     return NextResponse.json({ error: 'Unknown report' }, { status: 400 });
   }
   if (!FORMATS.includes(format)) {

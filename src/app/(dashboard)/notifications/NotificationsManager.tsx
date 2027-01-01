@@ -26,7 +26,13 @@ import type { NotificationTemplate, EscalationRule } from '@/lib/data/notificati
 const toItems = (values: string[]) => values.map((v) => ({ value: v, label: v }));
 const CHANNELS = toItems(['push', 'sms', 'email']);
 const LOCALES = toItems(['en', 'gu', 'hi']);
-const TRIGGERS = toItems(['inspection_overdue', 'attendance_exception', 'inspection_unassigned', 'custom']);
+// Trigger codes are stored as-is; only the attendance one gets a friendlier label.
+const TRIGGERS = [
+  { value: 'inspection_overdue', label: 'inspection_overdue' },
+  { value: 'attendance_exception', label: 'Out of geo-fence' },
+  { value: 'inspection_unassigned', label: 'inspection_unassigned' },
+  { value: 'custom', label: 'custom' },
+];
 const ROLES = toItems(['field_officer', 'supervisor', 'dept_head', 'admin']);
 
 /** shadcn Select posting `name` through its hidden input. */
