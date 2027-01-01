@@ -63,10 +63,10 @@ test('admin: full challan lifecycle — create → issue → pay → PDF', async
   await expect(form).toBeVisible();
   await expect(form.getByTestId('challan-type')).toBeDisabled();
   await form.getByTestId('challan-department').click();
-  await page.getByRole('option').first().click();
+  await page.getByRole('option', { name: 'Engineering' }).click();
   await expect(form.getByTestId('challan-type')).toBeEnabled();
   await form.getByTestId('challan-type').click();
-  await page.getByRole('option').first().click();
+  await page.getByRole('option', { name: 'Building material kept on public road' }).click();
   // Required fields are validated before the preview step.
   await form.getByTestId('challan-preview-btn').click();
   await expect(form.getByTestId('challan-error')).toBeVisible();

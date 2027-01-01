@@ -463,10 +463,28 @@ export function InspectionDrawer({
                       </div>
                       <div>
                         <dt className="text-xs text-muted-foreground">
-                          Scheduled
+                          Start date
                         </dt>
                         <dd className="font-semibold">
-                          {fmt(insp.scheduled_at)}
+                          {insp.scheduled_at
+                            ? new Date(insp.scheduled_at).toLocaleDateString("en-IN", {
+                                timeZone: "Asia/Kolkata",
+                                dateStyle: "medium",
+                              })
+                            : "—"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">
+                          End date
+                        </dt>
+                        <dd className="font-semibold" data-testid="detail-end-date">
+                          {insp.due_date
+                            ? new Date(`${insp.due_date}T00:00:00+05:30`).toLocaleDateString("en-IN", {
+                                timeZone: "Asia/Kolkata",
+                                dateStyle: "medium",
+                              })
+                            : "—"}
                         </dd>
                       </div>
                       <div>
