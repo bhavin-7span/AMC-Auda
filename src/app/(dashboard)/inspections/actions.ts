@@ -17,6 +17,7 @@ import {
   type InspectionAssignee,
   type InspectionDetailShape,
   type ManagerAction,
+  setInspectionDueDate,
 } from '@/lib/data/inspections';
 
 export interface CreateInspectionInput {
@@ -29,10 +30,10 @@ export interface CreateInspectionInput {
   instructions: string;
   /** One or more officers; every one of them receives the inspection. */
   assignees: string[];
-  /** YYYY-MM-DD (IST). */
-  date: string;
-  /** HH:MM (IST), optional. */
-  time: string;
+  /** Start date, YYYY-MM-DD (IST). Stored as scheduled_at. */
+  startDate: string;
+  /** End date, YYYY-MM-DD (IST), on or after the start. Stored as due_date. */
+  endDate: string;
 }
 
 export type CreateInspectionResult =
@@ -61,10 +62,12 @@ export async function createInspectionAction(input: CreateInspectionInput): Prom
   if (!siteAddress) return { ok: false, error: 'Enter the site address.' };
   if (input.latitude == null || input.longitude == null) return { ok: false, error: 'Pick the site location on the map.' };
   if (assignees.length === 0) return { ok: false, error: 'Choose at least one field officer.' };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return { ok: false, error: 'Choose a scheduled date.' };
-  const time = /^\d{2}:\d{2}$/.test(input.time) ? input.time : '10:00';
-  const scheduledAt = new Date(`${input.date}T${time}:00+05:30`);
-  if (Number.isNaN(scheduledAt.getTime())) return { ok: false, error: 'Invalid scheduled date or time.' };
+  const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T00:00:00+05:30`).getTime());
+  if (!isDate(input.startDate)) return { ok: false, error: 'Choose a start date.' };
+  if (!isDate(input.endDate)) return { ok: false, error: 'Choose an end date.' };
+  if (input.endDate < input.startDate) return { ok: false, error: 'The end date cannot be before the start date.' };
+  // No time is chosen any more; keep the previous default start time of 10:00 IST.
+  const scheduledAt = new Date(`${input.startDate}T10:00:00+05:30`);
 
   const supabase = await createClient();
   // The type must belong to the chosen department (the form filters, but never trust the client).
@@ -93,6 +96,11 @@ export async function createInspectionAction(input: CreateInspectionInput): Prom
   }
 
   const warnings: string[] = [];
+  try {
+    await setInspectionDueDate(supabase, created.id, input.endDate);
+  } catch (e) {
+    warnings.push(`End date was not saved: ${workflowError(e)}`);
+  }
   try {
     await setInspectionAssignees(supabase, { inspectionId: created.id, assignees, note: 'Inspection created' });
   } catch (setErr) {

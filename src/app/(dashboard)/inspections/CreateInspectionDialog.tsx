@@ -54,8 +54,8 @@ interface Draft {
   longitude: number | null;
   instructions: string;
   assignees: string[];
-  date: string;
-  time: string;
+  startDate: string;
+  endDate: string;
 }
 
 const EMPTY: Draft = {
@@ -67,8 +67,8 @@ const EMPTY: Draft = {
   longitude: null,
   instructions: '',
   assignees: [],
-  date: '',
-  time: '',
+  startDate: '',
+  endDate: '',
 };
 
 /** Single-select bound to draft state, rendered with shadcn Select. */
@@ -202,7 +202,9 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
 
   function submit() {
     if (draft.assignees.length === 0) return setError('Choose at least one field officer.');
-    if (!draft.date) return setError('Choose a scheduled date.');
+    if (!draft.startDate) return setError('Choose a start date.');
+    if (!draft.endDate) return setError('Choose an end date.');
+    if (draft.endDate < draft.startDate) return setError('The end date cannot be before the start date.');
     setError(null);
     startSaving(async () => {
       const res = await createInspectionAction(draft);
@@ -382,24 +384,34 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
-                  <FieldLabel htmlFor="ci-date">Scheduled date *</FieldLabel>
+                  <FieldLabel htmlFor="ci-start-date">Start date *</FieldLabel>
                   <Input
-                    id="ci-date"
-                    data-testid="ci-date"
+                    id="ci-start-date"
+                    data-testid="ci-start-date"
                     type="date"
-                    value={draft.date}
-                    onChange={(e) => set('date', e.target.value)}
+                    value={draft.startDate}
+                    onChange={(e) => {
+                      const startDate = e.target.value;
+                      setError(null);
+                      // Keep the range valid: an end date before the new start is cleared.
+                      setDraft((d) => ({
+                        ...d,
+                        startDate,
+                        endDate: d.endDate && startDate && d.endDate < startDate ? '' : d.endDate,
+                      }));
+                    }}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="ci-time">Due time</FieldLabel>
+                  <FieldLabel htmlFor="ci-end-date">End date *</FieldLabel>
                   <Input
-                    id="ci-time"
-                    type="time"
-                    value={draft.time}
-                    onChange={(e) => set('time', e.target.value)}
+                    id="ci-end-date"
+                    data-testid="ci-end-date"
+                    type="date"
+                    min={draft.startDate || undefined}
+                    value={draft.endDate}
+                    onChange={(e) => set('endDate', e.target.value)}
                   />
-                  <FieldDescription>Defaults to 10:00 IST.</FieldDescription>
                 </Field>
               </div>
               <Alert className="border-0 bg-info-soft text-info">

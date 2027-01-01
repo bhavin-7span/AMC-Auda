@@ -76,7 +76,7 @@ test('create inspection dialog opens from the inspections route and validates ea
   await page.getByRole('option', { name: 'Engineering' }).click();
   await expect(dialog.getByTestId('ci-type')).toBeEnabled();
   await dialog.getByTestId('ci-type').click();
-  await page.getByRole('option').first().click();
+  await page.getByRole('option', { name: 'Roads' }).click();
   await dialog.getByTestId('ci-address').fill('E2E site, Ahmedabad');
   await dialog.getByRole('region', { name: 'Site location picker' }).click({ position: { x: 200, y: 90 } });
   await expect(dialog.getByTestId('ci-coords')).toContainText('Marked at');
@@ -86,4 +86,8 @@ test('create inspection dialog opens from the inspections route and validates ea
   await expect(dialog).toContainText('Step 2 of 2');
   await dialog.getByTestId('ci-submit').click();
   await expect(dialog.getByTestId('ci-error')).toContainText('field officer');
+  // Start and end dates replace the old scheduled date + due time.
+  await expect(dialog.getByTestId('ci-start-date')).toBeVisible();
+  await expect(dialog.getByTestId('ci-end-date')).toBeVisible();
+  await expect(dialog.getByText('Due time')).toHaveCount(0);
 });

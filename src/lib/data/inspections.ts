@@ -33,6 +33,8 @@ export interface InspectionDetailShape {
     assigned_to?: string | null;
     form_data?: Record<string, unknown>;
     scheduled_at?: string;
+    /** End date (YYYY-MM-DD), m4_27. */
+    due_date?: string | null;
     created_at?: string;
   };
   can_manage: boolean;
@@ -312,4 +314,16 @@ export async function createInspection(supabase: Client, input: NewInspection): 
   if (error) throw error;
   const row = (data ?? {}) as { id?: string; ref_no?: string; inspection?: { id?: string; ref_no?: string } };
   return { id: row.id ?? row.inspection?.id ?? id, ref_no: row.ref_no ?? row.inspection?.ref_no ?? null };
+}
+
+/** Set (or clear) an inspection's end date. Managers only; audited (m4_27). */
+export async function setInspectionDueDate(supabase: Client, id: string, dueDate: string | null) {
+  // admin_set_inspection_due_date is newer than the generated database types.
+  const rpc = supabase.rpc.bind(supabase) as unknown as (
+    fn: string,
+    args: object,
+  ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  const { data, error } = await rpc('admin_set_inspection_due_date', { p_id: id, p_due_date: dueDate });
+  if (error) throw error;
+  return data;
 }
