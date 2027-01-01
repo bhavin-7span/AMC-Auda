@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { startTransition, useActionState, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -46,6 +46,15 @@ export function AddUserForm({ adminApiConfigured }: { adminApiConfigured: boolea
     INITIAL,
   );
 
+  // React 19 resets a <form action={...}> after every submit, which empties the fields even
+  // when the action returned an error. Submit manually instead so values stay put on failure;
+  // the dialog unmounts its content on success, so the next open starts clean.
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    startTransition(() => formAction(fd));
+  }
+
   if (!adminApiConfigured) {
     return (
       <div
@@ -63,7 +72,7 @@ export function AddUserForm({ adminApiConfigured }: { adminApiConfigured: boolea
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button data-testid="add-user-open" />}>Add user</DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <form action={formAction} data-testid="add-user-form" className="grid gap-4">
+        <form onSubmit={onSubmit} data-testid="add-user-form" className="grid gap-4">
           <DialogHeader>
             <DialogTitle>Add user</DialogTitle>
             <DialogDescription>Creates the sign-in account with a temporary password.</DialogDescription>
@@ -73,7 +82,12 @@ export function AddUserForm({ adminApiConfigured }: { adminApiConfigured: boolea
               <FieldLabel htmlFor="employeeId">
                 Employee ID <span className="text-destructive">*</span>
               </FieldLabel>
-              <Input id="employeeId" name="employeeId" required />
+              <Input
+                id="employeeId"
+                name="employeeId"
+                required
+                autoCapitalize="characters"
+              />
             </Field>
             <Field>
               <FieldLabel htmlFor="fullName">Full name</FieldLabel>

@@ -12,7 +12,36 @@ type Client = SupabaseClient<Database>;
  * records because columns vary per report type; the export layer renders generically.
  */
 
-export type ReportName = 'inspections' | 'attendance';
+export type ReportName = 'inspections' | 'attendance' | 'challans';
+
+export const REPORT_NAMES: readonly ReportName[] = ['inspections', 'attendance', 'challans'];
+
+/**
+ * Column order per report. admin_report builds rows as jsonb, which does not keep the
+ * SELECT order, so rows are re-keyed in this order for the preview and every export.
+ */
+const REPORT_COLUMNS: Record<ReportName, readonly string[]> = {
+  inspections: [
+    'ref_no', 'title', 'status', 'priority', 'department', 'type', 'assignee',
+    'location_name', 'created_ist', 'closed_ist',
+  ],
+  attendance: [
+    'employee_id', 'full_name', 'punch_type', 'punched_ist', 'attendance_date',
+    'geofence', 'distance_m', 'site', 'is_exception',
+  ],
+  challans: [
+    'ref_no', 'status', 'department', 'violation', 'rule_section', 'amount', 'violator',
+    'mobile', 'address', 'place', 'officer', 'officer_employee_id', 'issued_ist',
+    'paid_ist', 'cancelled_ist',
+  ],
+};
+
+function orderColumns(report: ReportName, row: ReportRow): ReportRow {
+  const ordered: ReportRow = {};
+  for (const key of REPORT_COLUMNS[report]) if (key in row) ordered[key] = row[key];
+  for (const key of Object.keys(row)) if (!(key in ordered)) ordered[key] = row[key];
+  return ordered;
+}
 
 export type ReportRow = Record<string, string | number | boolean | null>;
 
@@ -37,7 +66,8 @@ export async function runReport(
     p_page_size: pageSize,
   });
   if (error) throw error;
-  return data as unknown as AdminListResult<ReportRow>;
+  const result = data as unknown as AdminListResult<ReportRow>;
+  return { ...result, rows: (result.rows ?? []).map((r) => orderColumns(report, r)) };
 }
 
 /** Record an export in the audit trail. Returns the audit row id. */

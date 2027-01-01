@@ -40,6 +40,17 @@ async function requireAdminAndAdminApi(): Promise<
   return { ok: true, admin, actorId: user?.id ?? null };
 }
 
+const ROLES: StaffRole[] = ['field_officer', 'supervisor', 'dept_head', 'admin'];
+
+/** Auth surfaces trigger/constraint failures as a generic 500; translate the known ones. */
+function friendlyCreateError(message: string | undefined): string {
+  if (!message) return 'Could not create user.';
+  if (/database error creating new user/i.test(message)) {
+    return 'Could not create user. The employee ID may already exist.';
+  }
+  return message;
+}
+
 async function writeAudit(action: string, entityId: string, after: Record<string, unknown>) {
   const supabase = await createClient();
   await supabase.rpc('write_audit_log', {
@@ -66,26 +77,32 @@ export async function createUserAction(
 
   const email = String(formData.get('email') ?? '').trim();
   const password = String(formData.get('password') ?? '');
-  const employeeId = String(formData.get('employeeId') ?? '').trim();
+  // The database trigger on auth.users (handle_new_employee) inserts the employee profile
+  // from user metadata and trims + upper-cases the ID. The format check on the column was dropped
+  // (m4_23), so there is no length or character rule beyond non-empty and unique.
+  const employeeId = String(formData.get('employeeId') ?? '').trim().toUpperCase();
   const fullName = String(formData.get('fullName') ?? '').trim();
   const role = String(formData.get('role') ?? 'field_officer') as StaffRole;
 
   if (!email || !password || !employeeId) {
     return { ok: false, error: 'Email, password and employee ID are required.' };
   }
+  if (!ROLES.includes(role)) return { ok: false, error: 'Invalid role.' };
 
   const { data, error } = await guard.admin.auth.admin.createUser({
     email,
     password,
     email_confirm: true,
+    // Read by the handle_new_employee trigger; without employee_id the insert fails.
+    user_metadata: { employee_id: employeeId, name: fullName },
   });
   if (error || !data.user) {
-    return { ok: false, error: error?.message ?? 'Could not create user.' };
+    return { ok: false, error: friendlyCreateError(error?.message) };
   }
-
   const userId = data.user.id;
 
   // Profile + role via the audited admin RPCs (user-scoped client, admin-gated).
+  // If either step fails, remove the new auth user so a retry does not hit "already registered".
   const supabase = await createClient();
   const { error: profileError } = await supabase.rpc('admin_upsert_employee_profile', {
     p_user_id: userId,
@@ -93,13 +110,18 @@ export async function createUserAction(
     p_full_name: fullName,
     p_email: email,
   });
-  if (profileError) return { ok: false, error: profileError.message };
-
+  if (profileError) {
+    await guard.admin.auth.admin.deleteUser(userId);
+    return { ok: false, error: profileError.message };
+  }
   const { error: roleError } = await supabase.rpc('admin_set_role', {
     p_user_id: userId,
     p_role: role,
   });
-  if (roleError) return { ok: false, error: roleError.message };
+  if (roleError) {
+    await guard.admin.auth.admin.deleteUser(userId);
+    return { ok: false, error: roleError.message };
+  }
 
   await writeAudit('create_user', userId, { email, employee_id: employeeId, role });
   revalidatePath('/users');

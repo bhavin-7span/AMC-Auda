@@ -70,10 +70,13 @@ test('create inspection dialog opens from the inspections route and validates ea
   await dialog.getByTestId('ci-continue').click();
   await expect(dialog.getByTestId('ci-error')).toBeVisible();
 
-  await dialog.getByTestId('ci-type').click();
-  await page.getByRole('option', { name: /inspection/i }).first().click();
+  // Department first; it filters the inspection types, which stay disabled until it is chosen.
+  await expect(dialog.getByTestId('ci-type')).toBeDisabled();
   await dialog.getByTestId('ci-zone').click();
-  await page.getByRole('option', { name: /E2E Dept/ }).first().click();
+  await page.getByRole('option', { name: 'Engineering' }).click();
+  await expect(dialog.getByTestId('ci-type')).toBeEnabled();
+  await dialog.getByTestId('ci-type').click();
+  await page.getByRole('option').first().click();
   await dialog.getByTestId('ci-address').fill('E2E site, Ahmedabad');
   await dialog.getByRole('region', { name: 'Site location picker' }).click({ position: { x: 200, y: 90 } });
   await expect(dialog.getByTestId('ci-coords')).toContainText('Marked at');

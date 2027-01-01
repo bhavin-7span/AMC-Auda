@@ -23,12 +23,25 @@ const GEOFENCE_FIELDS: FieldSpec[] = [
   { key: 'radius_m', label: 'Radius (m)', type: 'number', required: true },
 ];
 
-const INSPECTION_TYPE_FIELDS: FieldSpec[] = [
-  { key: 'code', label: 'Code', required: true },
-  { key: 'name', label: 'Name', required: true },
-  { key: 'min_evidence', label: 'Min evidence', type: 'number' },
-  { key: 'sort_order', label: 'Sort order', type: 'number' },
-];
+/** Inspection types belong to a department; the department choices come from the masters. */
+function inspectionTypeFields(departments: MasterRecord[]): FieldSpec[] {
+  return [
+    { key: 'code', label: 'Code', required: true },
+    { key: 'name', label: 'Name', required: true },
+    {
+      key: 'department_id',
+      label: 'Department',
+      type: 'select',
+      required: true,
+      options: departments.map((d) => ({
+        value: d.id,
+        label: d.is_active ? String(d.name) : `${String(d.name)} (inactive)`,
+      })),
+    },
+    { key: 'min_evidence', label: 'Min evidence', type: 'number' },
+    { key: 'sort_order', label: 'Sort order', type: 'number' },
+  ];
+}
 
 const SHIFT_FIELDS: FieldSpec[] = [
   { key: 'name', label: 'Name', required: true },
@@ -102,7 +115,7 @@ export default async function MastersPage() {
           <MasterManager
             masterType="inspection_type"
             title="Inspection Types"
-            fields={INSPECTION_TYPE_FIELDS}
+            fields={inspectionTypeFields(departments)}
             rows={inspectionTypes}
           />
 

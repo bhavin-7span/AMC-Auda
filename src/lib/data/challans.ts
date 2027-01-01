@@ -33,6 +33,7 @@ export interface ChallanDetail {
   reason: string | null;
   offender_name: string | null;
   offender_contact: string | null;
+  offender_address?: string | null;
   location_name: string | null;
   latitude: number | null;
   longitude: number | null;

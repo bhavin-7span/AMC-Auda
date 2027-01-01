@@ -377,7 +377,7 @@ export function InspectionDrawer({
                             <DialogHeader>
                               <DialogTitle>Assign inspection</DialogTitle>
                               <DialogDescription>
-                                Every selected officer receives it on the mobile app.
+                                Every selected officer sees it in their inspection list on the mobile app.
                               </DialogDescription>
                             </DialogHeader>
                             <Field>

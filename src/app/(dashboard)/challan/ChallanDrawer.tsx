@@ -107,6 +107,7 @@ export function ChallanDrawer({ id, onClose }: { id: string | null; onClose: () 
     ? [
         { label: 'Offender', value: c.offender_name ?? '—' },
         { label: 'Contact', value: c.offender_contact ?? '—' },
+        { label: 'Address', value: c.offender_address ?? '—' },
         { label: 'Amount', value: c.amount != null ? `₹${c.amount}` : '—' },
         { label: 'Rule / section', value: c.rule_section ?? '—' },
         { label: 'Challan type', value: c.challan_type ?? '—' },

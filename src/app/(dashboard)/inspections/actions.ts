@@ -56,7 +56,7 @@ function cleanError(e: unknown): string {
 export async function createInspectionAction(input: CreateInspectionInput): Promise<CreateInspectionResult> {
   const siteAddress = input.siteAddress.trim();
   const assignees = [...new Set((input.assignees ?? []).map((a) => String(a)).filter(Boolean))];
-  if (!input.typeId || !input.departmentId) return { ok: false, error: 'Choose an inspection type and zone.' };
+  if (!input.typeId || !input.departmentId) return { ok: false, error: 'Choose a department and inspection type.' };
   if (!PRIORITIES.has(input.priority)) return { ok: false, error: 'Choose a priority.' };
   if (!siteAddress) return { ok: false, error: 'Enter the site address.' };
   if (input.latitude == null || input.longitude == null) return { ok: false, error: 'Pick the site location on the map.' };
@@ -67,6 +67,15 @@ export async function createInspectionAction(input: CreateInspectionInput): Prom
   if (Number.isNaN(scheduledAt.getTime())) return { ok: false, error: 'Invalid scheduled date or time.' };
 
   const supabase = await createClient();
+  // The type must belong to the chosen department (the form filters, but never trust the client).
+  const { data: typeRow } = await supabase
+    .from('inspection_types')
+    .select('department_id')
+    .eq('id', input.typeId)
+    .maybeSingle();
+  if (!typeRow || typeRow.department_id !== input.departmentId) {
+    return { ok: false, error: 'The inspection type does not belong to the selected department.' };
+  }
   let created: { id: string; ref_no: string | null };
   try {
     created = await createInspection(supabase, {
@@ -87,15 +96,18 @@ export async function createInspectionAction(input: CreateInspectionInput): Prom
   try {
     await setInspectionAssignees(supabase, { inspectionId: created.id, assignees, note: 'Inspection created' });
   } catch (setErr) {
-    // m4_22 not deployed (or rejected): fall back to the legacy single-assignee RPC so
-    // the creation still lands, and say so instead of failing silently.
-    try {
-      await assignInspection(supabase, { id: created.id, assignee: assignees[0] });
-      if (assignees.length > 1) {
-        warnings.push(`Only the first officer could be assigned (${cleanError(setErr)}).`);
+    if (isMissingFunction(setErr)) {
+      // Multi-assignee RPC not deployed: fall back to the single-assignee RPC and say so.
+      try {
+        await assignInspection(supabase, { id: created.id, assignee: assignees[0] });
+        if (assignees.length > 1) warnings.push('Only the first officer could be assigned.');
+      } catch (e) {
+        warnings.push(`Created, but assignment failed: ${workflowError(e)}`);
       }
-    } catch (e) {
-      warnings.push(`Created, but assignment failed: ${cleanError(e)}`);
+    } else {
+      // A real failure (permission, status, unknown officer): show it instead of hiding it
+      // behind a silent single-officer fallback.
+      warnings.push(`Created, but assignment failed: ${workflowError(setErr)}`);
     }
   }
   const instructions = input.instructions.trim();
@@ -148,6 +160,12 @@ export async function loadInspectionDrawer(id: string): Promise<InspectionDrawer
 export interface InspectionActionState {
   ok: boolean;
   error: string | null;
+}
+
+/** True when the multi-assignee RPC does not exist (PostgREST PGRST202 / Postgres 42883). */
+function isMissingFunction(e: unknown): boolean {
+  const code = typeof e === 'object' && e && 'code' in e ? String(e.code) : '';
+  return code === 'PGRST202' || code === '42883';
 }
 
 function workflowError(e: unknown): string {
@@ -214,6 +232,7 @@ export async function assignAction(
     revalidatePath('/inspections');
     return { ok: true, error: null };
   } catch (setErr) {
+    if (!isMissingFunction(setErr)) return { ok: false, error: workflowError(setErr) };
     try {
       const supabase = await createClient();
       await assignInspection(supabase, { id, assignee: assignees[0], note });

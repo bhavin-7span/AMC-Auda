@@ -34,7 +34,7 @@ export default async function InspectionsPage({
   let types: FilterOption[] = [];
   let staff: FilterOption[] = [];
   let assigneeNames: Record<string, string> = {};
-  let assigneesByInspection: Record<string, string[]> = {};
+  const assigneesByInspection: Record<string, string[]> = {};
   let pendingCount = 0;
 
   try {

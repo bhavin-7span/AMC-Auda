@@ -32,6 +32,10 @@ interface Option {
   value: string;
   label: string;
 }
+/** An inspection type option, carrying the department it belongs to. */
+interface TypeOption extends Option {
+  departmentId: string | null;
+}
 
 const PRIORITIES: Option[] = [
   { value: 'low', label: 'Low' },
@@ -106,7 +110,7 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [error, setError] = useState<string | null>(null);
-  const [types, setTypes] = useState<Option[]>([]);
+  const [types, setTypes] = useState<TypeOption[]>([]);
   const [departments, setDepartments] = useState<Option[]>([]);
   const [officers, setOfficers] = useState<Option[]>([]);
   const [loading, setLoading] = useState(false);
@@ -127,6 +131,16 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
     }));
   };
 
+  // Only the chosen department's inspection types are offered.
+  const typeOptions = useMemo(
+    () => (draft.departmentId ? types.filter((t) => t.departmentId === draft.departmentId) : []),
+    [types, draft.departmentId],
+  );
+  // Changing the department invalidates a previously chosen type.
+  const changeDepartment = (departmentId: string) => {
+    setError(null);
+    setDraft((d) => ({ ...d, departmentId, typeId: '' }));
+  };
   // Stable references: the map only redraws when the marked site actually moves.
   const sitePoints = useMemo(
     () =>
@@ -146,11 +160,15 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
     void Promise.all([supabase.rpc('get_inspection_masters'), getAssignableStaff(supabase).catch(() => [])]).then(
       ([masters, staff]) => {
         const m = (masters.data ?? {}) as {
-          types?: { id: string; name: string; is_active?: boolean }[];
+          types?: { id: string; name: string; department_id?: string | null; is_active?: boolean }[];
           departments?: { id: string; name: string; is_active?: boolean }[];
         };
         startTransition(() => {
-          setTypes((m.types ?? []).filter((t) => t.is_active !== false).map((t) => ({ value: t.id, label: t.name })));
+          setTypes(
+            (m.types ?? [])
+              .filter((t) => t.is_active !== false)
+              .map((t) => ({ value: t.id, label: t.name, departmentId: t.department_id ?? null })),
+          );
           setDepartments(
             (m.departments ?? []).filter((d) => d.is_active !== false).map((d) => ({ value: d.id, label: d.name })),
           );
@@ -175,7 +193,7 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
   }
 
   function next() {
-    if (!draft.typeId || !draft.departmentId || !draft.priority) return setError('Choose an inspection type, department and priority.');
+    if (!draft.departmentId || !draft.typeId || !draft.priority) return setError('Choose a department, inspection type and priority.');
     if (!draft.siteAddress.trim()) return setError('Enter the site address.');
     if (draft.latitude == null) return setError('Click the map to mark the site location.');
     setError(null);
@@ -254,25 +272,29 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
           ) : step === 0 ? (
             <FieldGroup className="gap-4">
               <Field>
-                <FieldLabel htmlFor="ci-type">Inspection type *</FieldLabel>
+                <FieldLabel htmlFor="ci-zone">Department *</FieldLabel>
                 <OptionSelect
-                  id="ci-type"
-                  value={draft.typeId}
-                  options={types}
-                  placeholder="Select inspection type"
-                  onChange={(v) => set('typeId', v)}
+                  id="ci-zone"
+                  value={draft.departmentId}
+                  options={departments}
+                  placeholder="Select department"
+                  onChange={changeDepartment}
                 />
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
-                  <FieldLabel htmlFor="ci-zone">Department *</FieldLabel>
+                  <FieldLabel htmlFor="ci-type">Inspection type *</FieldLabel>
                   <OptionSelect
-                    id="ci-zone"
-                    value={draft.departmentId}
-                    options={departments}
-                    placeholder="Select department"
-                    onChange={(v) => set('departmentId', v)}
+                    id="ci-type"
+                    value={draft.typeId}
+                    options={typeOptions}
+                    placeholder={draft.departmentId ? 'Select inspection type' : 'Select a department first'}
+                    onChange={(v) => set('typeId', v)}
+                    disabled={!draft.departmentId}
                   />
+                  {draft.departmentId && typeOptions.length === 0 && (
+                    <FieldDescription>No inspection types are set up for this department.</FieldDescription>
+                  )}
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="ci-priority">Priority *</FieldLabel>
@@ -354,7 +376,7 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
                 </div>
                 <FieldDescription>
                   {draft.assignees.length === 0
-                    ? 'Select every officer who should receive this inspection.'
+                    ? 'Select every officer who should work on this inspection.'
                     : `${draft.assignees.length} officer${draft.assignees.length === 1 ? '' : 's'} selected.`}
                 </FieldDescription>
               </Field>
@@ -384,7 +406,7 @@ export function CreateInspectionDialog({ triggerLabel = 'New inspection' }: { tr
                 <BellRing />
                 <AlertTitle>Assignment notification</AlertTitle>
                 <AlertDescription className="text-muted-foreground">
-                  Every selected officer receives the inspection on the mobile app.
+                  Every selected officer sees the inspection in their list on the mobile app.
                 </AlertDescription>
               </Alert>
             </FieldGroup>

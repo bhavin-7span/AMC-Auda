@@ -1,9 +1,9 @@
 import { createClient } from '@/lib/supabase/server';
-import { runReport, type ReportName, type ReportRow, type ReportFilters } from '@/lib/data/reports';
+import { runReport, REPORT_NAMES, type ReportName, type ReportRow, type ReportFilters } from '@/lib/data/reports';
+import { getFeatureFlags } from '@/lib/config/feature-flags';
 import { ReportViewer, type DeptOption } from './ReportViewer';
 
 const PAGE_SIZE = 50;
-const REPORTS: ReportName[] = ['inspections', 'attendance'];
 
 /**
  * MIS reports & export (Phase 8). Report selector + filters + server-paged preview, with
@@ -23,7 +23,10 @@ export default async function ReportsPage({
   }>;
 }) {
   const sp = await searchParams;
-  const report: ReportName = REPORTS.includes(sp.report as ReportName)
+  // The M-Challan report is offered only while the optional challan module is enabled.
+  const { challanEnabled } = await getFeatureFlags();
+  const available = REPORT_NAMES.filter((r) => r !== 'challans' || challanEnabled);
+  const report: ReportName = available.includes(sp.report as ReportName)
     ? (sp.report as ReportName)
     : 'inspections';
   const page = Math.max(0, Number.parseInt(sp.page ?? '0', 10) || 0);
@@ -65,7 +68,9 @@ export default async function ReportsPage({
         </p>
       ) : (
         <ReportViewer
+          key={report}
           report={report}
+          challanEnabled={challanEnabled}
           rows={rows}
           total={total}
           page={page}

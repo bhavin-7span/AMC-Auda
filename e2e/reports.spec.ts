@@ -50,3 +50,29 @@ test('admin can download a CSV export', async ({ page }) => {
   ]);
   expect(download.suggestedFilename()).toMatch(/\.csv$/);
 });
+
+test('admin: M-Challan report filters by status', async ({ page }) => {
+  test.skip(
+    !process.env.E2E_ADMIN_EMAIL || !process.env.E2E_ADMIN_PASSWORD || process.env.E2E_CHALLAN_ENABLED !== '1',
+    'Needs an admin account with the challan flag ON.',
+  );
+  await page.goto('/login');
+  await page.getByTestId('login-email').fill(process.env.E2E_ADMIN_EMAIL!);
+  await page.getByTestId('login-password').fill(process.env.E2E_ADMIN_PASSWORD!);
+  await page.getByTestId('login-submit').click();
+  await expect(page).toHaveURL(/\/dashboard(\?|$)/);
+
+  await page.goto('/reports');
+  await page.getByTestId('report-select').click();
+  await page.getByRole('option', { name: 'M-Challan' }).click();
+  await page.getByTestId('report-status').click();
+  await page.getByRole('option', { name: 'Issued' }).click();
+  await page.getByTestId('report-apply').click();
+  await expect(page).toHaveURL(/report=challans/);
+  await expect(page).toHaveURL(/status=issued/);
+  const table = page.getByTestId('data-table');
+  await expect(table.getByRole('columnheader').first()).toHaveText(/ref no/i);
+  // Every row shown has the chosen status.
+  const statuses = await table.locator('tbody tr td:nth-child(2)').allTextContents();
+  for (const s of statuses) expect(s).toBe('Issued');
+});
